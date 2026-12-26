@@ -4,24 +4,20 @@ import android.Manifest
 import android.app.Activity
 import android.app.AlertDialog
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.os.BatteryManager
 import android.os.Bundle
 import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
-import android.speech.tts.TextToSpeech
 import android.text.InputType
 import android.view.Gravity
-import android.widget.Button
-import android.widget.EditText
-import android.widget.LinearLayout
-import android.widget.RadioGroup
-import android.widget.RadioButton
-import android.widget.TextView
-import android.widget.Toast
+import android.view.View
+import android.widget.*
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -30,6 +26,7 @@ import java.util.concurrent.Executors
 class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private var speechRecognizer: SpeechRecognizer? = null
     private var textToSpeech: TextToSpeech? = null
+    private lateinit var pageContainer: LinearLayout
     private lateinit var statusText: TextView
     private lateinit var heardText: TextView
     private lateinit var micButton: Button
@@ -37,11 +34,11 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private val worker = Executors.newSingleThreadExecutor()
     private val secureKeys = SecureKeyStore()
     private val aiClient = AiProviderClient()
+    private val history = mutableListOf<Pair<String, String>>()
     private val prefs by lazy { getSharedPreferences("hello_ai_settings", MODE_PRIVATE) }
 
     private var activeProvider: AiProvider
-        get() = runCatching { AiProvider.valueOf(prefs.getString("provider", "GEMINI") ?: "GEMINI") }
-            .getOrDefault(AiProvider.GEMINI)
+        get() = runCatching { AiProvider.valueOf(prefs.getString("provider", "GEMINI") ?: "GEMINI") }.getOrDefault(AiProvider.GEMINI)
         set(value) { prefs.edit().putString("provider", value.name).apply() }
 
     private fun keyFor(provider: AiProvider): String {
@@ -53,189 +50,288 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         super.onCreate(savedInstanceState)
         window.statusBarColor = Color.rgb(5, 3, 13)
         window.navigationBarColor = Color.rgb(5, 3, 13)
+        window.decorView.systemUiVisibility = 0
         textToSpeech = TextToSpeech(this, this)
-        buildInterface()
+        buildShell()
         if (SpeechRecognizer.isRecognitionAvailable(this)) {
             speechRecognizer = SpeechRecognizer.createSpeechRecognizer(this)
             speechRecognizer?.setRecognitionListener(recognitionListener)
-        } else {
-            statusText.text = "এই ডিভাইসে Speech Recognition পাওয়া যায়নি।"
-            micButton.isEnabled = false
         }
     }
 
-    private fun buildInterface() {
-        val root = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER
-            setPadding(28, 32, 28, 28)
-            setBackgroundColor(Color.rgb(5, 3, 13))
+    private fun buildShell() {
+        val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(bg) }
+        val header = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(18), dp(10), dp(18), dp(10))
         }
-        val brand = TextView(this).apply {
-            text = "HELLO"
-            textSize = 30f
-            letterSpacing = 0.18f
-            setTextColor(Color.WHITE)
-            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
-            gravity = Gravity.CENTER
+        val logo = ImageView(this).apply { setImageResource(R.drawable.hello_icon); scaleType = ImageView.ScaleType.CENTER_CROP }
+        header.addView(logo, LinearLayout.LayoutParams(dp(46), dp(46)))
+        val brand = column().apply {
+            addView(label("Hello", 21f, Color.WHITE, true))
+            addView(label("YOUR PERSONAL AI ASSISTANT", 9f, muted, false))
         }
-        root.addView(brand, matchWrap())
-        val subtitle = TextView(this).apply {
-            text = "আপনার ব্যক্তিগত ভয়েস AI"
-            textSize = 15f
-            setTextColor(Color.rgb(184, 163, 230))
-            gravity = Gravity.CENTER
+        header.addView(brand, LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = dp(12) })
+        header.addView(button("⚙", true) { showPage("settings") }, LinearLayout.LayoutParams(dp(48), dp(44)))
+        root.addView(header)
+        root.addView(View(this).apply { setBackgroundColor(line) }, LinearLayout.LayoutParams(-1, dp(1)))
+        pageContainer = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        root.addView(pageContainer, LinearLayout.LayoutParams(-1, 0, 1f))
+        val nav = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER
+            setPadding(dp(4), dp(6), dp(4), dp(8))
+            background = panelBackground(0xFF09071A.toInt(), 0xFF28205B.toInt(), 18)
         }
-        root.addView(subtitle, matchWrap())
-        val orb = TextView(this).apply {
-            text = "H"
-            textSize = 76f
-            gravity = Gravity.CENTER
-            setTextColor(Color.WHITE)
-            typeface = Typeface.create("sans-serif-light", Typeface.BOLD)
-            background = GradientDrawable(
-                GradientDrawable.Orientation.TL_BR,
-                intArrayOf(Color.rgb(28, 91, 245), Color.rgb(126, 35, 220), Color.rgb(28, 15, 75))
-            ).apply {
-                shape = GradientDrawable.OVAL
-                setStroke(3, Color.rgb(117, 198, 255))
+        listOf(Triple("⌂", "হোম", "home"), Triple("▤", "চ্যাট", "chat"),
+            Triple("◉", "ভয়েস", "voice"), Triple("◷", "ইতিহাস", "history"),
+            Triple("⚙", "সেটিংস", "settings")).forEach { (symbol, title, page) ->
+            val item = column().apply {
+                gravity = Gravity.CENTER
+                addView(label(symbol, 21f, if (page == "home") blue else muted, true).apply { gravity = Gravity.CENTER })
+                addView(label(title, 10f, if (page == "home") violet else muted, false).apply { gravity = Gravity.CENTER })
+                setOnClickListener { showPage(page) }; isClickable = true
             }
-            elevation = 22f
+            nav.addView(item, LinearLayout.LayoutParams(0, dp(54), 1f))
         }
-        root.addView(orb, LinearLayout.LayoutParams(230, 230).apply {
-            topMargin = 54
-            bottomMargin = 34
-            gravity = Gravity.CENTER
+        root.addView(nav, LinearLayout.LayoutParams(-1, dp(64)).apply {
+            leftMargin = dp(10); rightMargin = dp(10); bottomMargin = dp(8)
         })
-        statusText = TextView(this).apply {
-            text = "আমি Hello। কথা বলুন, আমি শুনছি।"
-            textSize = 17f
-            setTextColor(Color.WHITE)
-            gravity = Gravity.CENTER
-        }
-        root.addView(statusText, matchWrap())
-        heardText = TextView(this).apply {
-            text = "আপনার কথাগুলো এখানে দেখা যাবে"
-            textSize = 14f
-            setTextColor(Color.rgb(176, 170, 196))
-            gravity = Gravity.CENTER
-            setPadding(8, 18, 8, 18)
-        }
-        root.addView(heardText, matchWrap())
-        micButton = Button(this).apply {
-            text = "🎙  কথা বলুন"
-            textSize = 17f
-            isAllCaps = false
-            setTextColor(Color.WHITE)
-            background = GradientDrawable(
-                GradientDrawable.Orientation.LEFT_RIGHT,
-                intArrayOf(Color.rgb(34, 112, 245), Color.rgb(132, 47, 220))
-            ).apply { cornerRadius = 48f }
-            setOnClickListener { beginListening() }
-        }
-        root.addView(micButton, LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.MATCH_PARENT, 60
-        ).apply { topMargin = 20 })
-
-        val settingsButton = Button(this).apply {
-            text = "⚙  AI Provider Settings"
-            isAllCaps = false
-            setTextColor(Color.rgb(220, 205, 255))
-            setOnClickListener { showProviderSettings() }
-        }
-        root.addView(settingsButton, matchWrap())
-        val providerLabel = TextView(this).apply {
-            text = "বর্তমান AI: ${activeProvider.name}"
-            textSize = 12f
-            setTextColor(Color.rgb(145, 130, 180))
-            gravity = Gravity.CENTER
-            setPadding(0, 8, 0, 0)
-        }
-        root.addView(providerLabel, matchWrap())
-        val footer = TextView(this).apply {
-            text = "নাঈম ভাইয়ের তৈরি Hello • বাংলা Voice Assistant"
-            textSize = 11f
-            setTextColor(Color.rgb(116, 105, 145))
-            gravity = Gravity.CENTER
-            setPadding(0, 20, 0, 0)
-        }
-        root.addView(footer, matchWrap())
         setContentView(root)
+        showPage("home")
     }
 
-    private fun matchWrap() = LinearLayout.LayoutParams(
-        LinearLayout.LayoutParams.MATCH_PARENT,
-        LinearLayout.LayoutParams.WRAP_CONTENT
-    )
+    private fun showPage(page: String) {
+        pageContainer.removeAllViews()
+        when (page) {
+            "home" -> showHome()
+            "chat" -> showChat()
+            "voice" -> showVoice()
+            "history" -> showHistory()
+            "settings" -> showSettingsPage()
+            "system" -> showSystem()
+            else -> showHome()
+        }
+    }
+
+    private fun scrollPage(): LinearLayout {
+        val content = column().apply { setPadding(dp(18), dp(14), dp(18), dp(18)) }
+        val scroll = ScrollView(this).apply { isFillViewport = true; addView(content) }
+        pageContainer.addView(scroll, LinearLayout.LayoutParams(-1, -1))
+        return content
+    }
+
+    private fun showHome() {
+        val c = scrollPage()
+        c.addView(label("আপনার AI Command Center", 14f, muted, false))
+        val hero = column().apply { gravity = Gravity.CENTER; setPadding(0, dp(10), 0, dp(8)) }
+        val avatar = ImageView(this).apply {
+            setImageResource(R.drawable.hello_icon); scaleType = ImageView.ScaleType.CENTER_CROP
+            background = panelBackground(0xFF08051A.toInt(), violet, 100); clipToOutline = true; elevation = dp(12).toFloat()
+        }
+        hero.addView(avatar, LinearLayout.LayoutParams(dp(224), dp(224)).apply { gravity = Gravity.CENTER })
+        hero.addView(label("HELLO AI CORE", 19f, Color.WHITE, true).apply { gravity = Gravity.CENTER; setPadding(0, dp(12), 0, 0) })
+        hero.addView(label("আপনার ব্যক্তিগত AI সহকারী", 13f, muted, false).apply { gravity = Gravity.CENTER; setPadding(0, dp(3), 0, 0) })
+        statusText = label("আমি Hello। কথা বলুন, আমি শুনছি।", 15f, Color.WHITE, true).apply {
+            gravity = Gravity.CENTER; setPadding(dp(4), dp(12), dp(4), dp(4))
+        }
+        hero.addView(statusText)
+        heardText = label("আপনার কথাগুলো এখানে দেখা যাবে", 12f, muted, false).apply {
+            gravity = Gravity.CENTER; setPadding(dp(4), dp(5), dp(4), dp(8))
+        }
+        hero.addView(heardText)
+        micButton = button("🎙  কথা বলুন", false) { beginListening() }
+        hero.addView(micButton, LinearLayout.LayoutParams(-1, dp(54)).apply { topMargin = dp(8) })
+        hero.addView(label("▂ ▅ ▇ ▄ ▆ ▃ ▇ ▅ ▂", 22f, violet, true).apply { gravity = Gravity.CENTER; setPadding(0, dp(8), 0, dp(4)) })
+        c.addView(hero, LinearLayout.LayoutParams(-1, -2))
+        val grid = column()
+        val row1 = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        row1.addView(infoCard("✧", "AI PROVIDER", activeProvider.name, violet) { showPage("settings") }, LinearLayout.LayoutParams(0, -2, 1f))
+        row1.addView(infoCard("✓", "SYSTEM STATUS", "সক্রিয়", cyan) { showPage("system") }, LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = dp(8) })
+        grid.addView(row1)
+        val row2 = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val time = SimpleDateFormat("hh:mm a", Locale("bn", "BD")).format(Date())
+        row2.addView(infoCard("◷", "সময়", time, violet) { speak("এখন সময় $time") }, LinearLayout.LayoutParams(0, -2, 1f))
+        row2.addView(infoCard("⚡", "QUICK ACTIONS", "ফোন সেটিংস", cyan) {
+            startActivity(Intent(android.provider.Settings.ACTION_SETTINGS))
+        }, LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = dp(8) })
+        grid.addView(row2)
+        c.addView(grid)
+        c.addView(label("আপনার AI, আপনার নিয়ন্ত্রণ", 12f, muted, false).apply { gravity = Gravity.CENTER; setPadding(0, dp(14), 0, 0) })
+    }
+
+    private fun showVoice() {
+        val c = scrollPage(); c.gravity = Gravity.CENTER
+        val avatar = ImageView(this).apply { setImageResource(R.drawable.hello_icon); scaleType = ImageView.ScaleType.CENTER_CROP }
+        c.addView(avatar, LinearLayout.LayoutParams(dp(250), dp(250)).apply { gravity = Gravity.CENTER })
+        c.addView(label("কথা শুনছি…", 25f, Color.WHITE, true).apply { gravity = Gravity.CENTER; setPadding(0, dp(16), 0, 0) })
+        statusText = label("আপনার কথা বলুন", 15f, muted, false).apply { gravity = Gravity.CENTER; setPadding(0, dp(8), 0, dp(8)) }
+        c.addView(statusText)
+        heardText = label("ভয়েস কমান্ডের জন্য মাইক্রোফোন চাপুন", 13f, muted, false).apply { gravity = Gravity.CENTER }
+        c.addView(heardText)
+        micButton = button("🎙  কথা বলুন", false) { beginListening() }
+        c.addView(micButton, LinearLayout.LayoutParams(-1, dp(56)).apply { topMargin = dp(28) })
+        c.addView(button("■  থামুন", true) {
+            speechRecognizer?.cancel(); textToSpeech?.stop()
+            statusText.text = "ভয়েস থামানো হয়েছে"; micButton.text = "🎙  কথা বলুন"
+        }, LinearLayout.LayoutParams(-1, dp(48)).apply { topMargin = dp(10) })
+    }
+
+    private fun showChat() {
+        val c = scrollPage()
+        c.addView(label("AI Chat", 23f, Color.WHITE, true))
+        c.addView(label("Gemini অথবা Groq-এর সঙ্গে কথা বলুন", 12f, muted, false).apply { setPadding(0, 0, 0, dp(14)) })
+        val transcript = column()
+        if (history.isEmpty()) transcript.addView(chatBubble("Hello", "আমি প্রস্তুত। আপনার প্রশ্ন লিখুন অথবা ভয়েস ব্যবহার করুন।", false))
+        history.forEach { (q, a) -> transcript.addView(chatBubble("আপনি", q, true)); transcript.addView(chatBubble("Hello", a, false)) }
+        c.addView(transcript)
+        val prompt = EditText(this).apply {
+            hint = "এখানে লিখুন…"; setHintTextColor(muted); setTextColor(Color.WHITE); textSize = 15f
+            setPadding(dp(14), dp(12), dp(14), dp(12))
+            background = panelBackground(0xFF100D2B.toInt(), 0xFF5140A0.toInt(), 16)
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE; minLines = 2
+        }
+        c.addView(prompt, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(14) })
+        val actions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        actions.addView(button("পাঠান  ➤", false) {
+            val question = prompt.text.toString().trim()
+            if (question.isNotBlank()) {
+                history.add(question to "উত্তর তৈরি হচ্ছে…")
+                showPage("chat")
+                askActiveProvider(question) { answer ->
+                    history[history.lastIndex] = question to answer
+                    showPage("chat")
+                }
+            }
+        }, LinearLayout.LayoutParams(0, dp(50), 1f))
+        actions.addView(button("🎙", true) { showPage("voice") }, LinearLayout.LayoutParams(dp(64), dp(50)).apply { leftMargin = dp(8) })
+        c.addView(actions, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(10) })
+    }
+
+    private fun showHistory() {
+        val c = scrollPage(); c.addView(label("কথোপকথনের ইতিহাস", 22f, Color.WHITE, true))
+        if (history.isEmpty()) c.addView(label("এখনো কোনো কথোপকথন নেই।", 14f, muted, false).apply { setPadding(0, dp(24), 0, 0) })
+        history.forEachIndexed { index, item ->
+            val card = cardColumn()
+            card.addView(label("প্রশ্ন ${index + 1}", 11f, violet, true))
+            card.addView(label(item.first, 14f, Color.WHITE, false))
+            card.addView(label("Hello", 11f, cyan, true).apply { setPadding(0, dp(8), 0, 0) })
+            card.addView(label(item.second, 13f, muted, false))
+            c.addView(card)
+        }
+        if (history.isNotEmpty()) c.addView(button("ইতিহাস মুছুন", true) { history.clear(); showPage("history") })
+    }
+
+    private fun showSettingsPage() {
+        val c = scrollPage()
+        c.addView(label("সেটিংস", 23f, Color.WHITE, true))
+        c.addView(label("AI Model Providers", 13f, muted, false).apply { setPadding(0, dp(12), 0, dp(8)) })
+        val providers = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        providers.addView(infoCard("G", "GOOGLE GEMINI", if (keyFor(AiProvider.GEMINI).isNotBlank()) "Key সংরক্ষিত" else "Key যোগ করুন", cyan) {
+            showProviderSettings()
+        }, LinearLayout.LayoutParams(0, -2, 1f))
+        providers.addView(infoCard("g", "GROQ", if (keyFor(AiProvider.GROQ).isNotBlank()) "Key সংরক্ষিত" else "Key যোগ করুন", violet) {
+            showProviderSettings()
+        }, LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = dp(8) })
+        c.addView(providers)
+        c.addView(cardColumn().apply {
+            addView(label("ডিফল্ট AI Provider", 14f, Color.WHITE, true))
+            addView(label(activeProvider.name, 13f, cyan, false))
+            addView(button("Provider ও API Key পরিচালনা", false) { showProviderSettings() })
+        })
+        c.addView(button("ভয়েস ও ভাষা", true) {
+            AlertDialog.Builder(this).setTitle("ভয়েস ও ভাষা")
+                .setMessage("Speech Recognition: বাংলা (bn-BD)\nText-to-Speech: বাংলা উপলভ্যতা ডিভাইসের engine-এর ওপর নির্ভরশীল।")
+                .setPositiveButton("ঠিক আছে", null).show()
+        })
+        c.addView(button("নিরাপত্তা ও অনুমতি", true) {
+            AlertDialog.Builder(this).setTitle("নিরাপত্তা")
+                .setMessage("API Key Android Keystore-ভিত্তিক encryption দিয়ে ডিভাইসে সংরক্ষিত হয়। Microphone permission শুধু ভয়েস ব্যবহারের সময় চাওয়া হয়।")
+                .setPositiveButton("ঠিক আছে", null).show()
+        })
+        c.addView(button("ফোনের Settings খুলুন", true) { startActivity(Intent(android.provider.Settings.ACTION_SETTINGS)) })
+    }
+
+    private fun showSystem() {
+        val c = scrollPage(); c.addView(label("সিস্টেম ড্যাশবোর্ড", 22f, Color.WHITE, true))
+        val battery = registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+        val level = battery?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: -1
+        val scale = battery?.getIntExtra(BatteryManager.EXTRA_SCALE, -1) ?: -1
+        val percent = if (level >= 0 && scale > 0) level * 100 / scale else -1
+        c.addView(infoCard("◈", "ANDROID VERSION", android.os.Build.VERSION.RELEASE ?: "অজানা", cyan))
+        c.addView(infoCard("▰", "BATTERY", if (percent >= 0) "$percent%" else "তথ্য পাওয়া যায়নি", violet))
+        c.addView(infoCard("✓", "HELLO STATUS", "অ্যাপ চালু আছে", cyan))
+        c.addView(label("ডিভাইসের তথ্য", 14f, Color.WHITE, true).apply { setPadding(0, dp(12), 0, dp(6)) })
+        c.addView(label("মডেল: ${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}\nAndroid API: ${android.os.Build.VERSION.SDK_INT}", 13f, muted, false))
+        c.addView(button("Wi-Fi Settings খুলুন", true) { startActivity(Intent(android.provider.Settings.ACTION_WIFI_SETTINGS)) })
+    }
+
+    private fun chatBubble(who: String, message: String, user: Boolean): View =
+        cardColumn().apply {
+            addView(label(who, 11f, if (user) violet else cyan, true))
+            addView(label(message, 14f, Color.WHITE, false))
+            gravity = if (user) Gravity.END else Gravity.START
+        }
+
+    private fun infoCard(symbol: String, title: String, value: String, accent: Int, click: (() -> Unit)? = null): LinearLayout =
+        cardColumn().apply {
+            orientation = LinearLayout.VERTICAL
+            addView(label(symbol, 22f, accent, true))
+            addView(label(title, 10f, muted, true))
+            addView(label(value, 14f, Color.WHITE, true))
+            if (click != null) setOnClickListener { click() }
+        }
+
+    private fun cardColumn() = column().apply {
+        background = panelBackground(0xFF100D2B.toInt(), 0xFF3D2C83.toInt(), 18)
+        setPadding(dp(14), dp(12), dp(14), dp(12))
+        layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) }
+    }
+    private fun column() = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+    private fun label(value: String, size: Float, color: Int, bold: Boolean) = TextView(this).apply {
+        text = value; textSize = size; setTextColor(color)
+        typeface = Typeface.create("sans-serif", if (bold) Typeface.BOLD else Typeface.NORMAL)
+    }
+    private fun button(title: String, secondary: Boolean, action: () -> Unit) = Button(this).apply {
+        text = title; textSize = 14f; isAllCaps = false; setTextColor(Color.WHITE)
+        background = if (secondary) panelBackground(0xFF15102F.toInt(), 0xFF4B369C.toInt(), 24)
+        else GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, intArrayOf(0xFF145CEB.toInt(), 0xFF831DE0.toInt())).apply { cornerRadius = dp(28).toFloat() }
+        setOnClickListener { action() }
+    }
+    private fun panelBackground(fill: Int, stroke: Int, radius: Int) = GradientDrawable().apply {
+        setColor(fill); cornerRadius = dp(radius).toFloat(); setStroke(dp(1), stroke)
+    }
+    private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
 
     private fun showProviderSettings() {
-        val panel = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(36, 12, 36, 8)
-        }
-        val intro = TextView(this).apply {
-            text = "নিজের API Key যোগ করুন। Key এই ডিভাইসে Android Keystore-ভিত্তিক encryption দিয়ে সংরক্ষিত হবে।"
-            textSize = 14f
-            setTextColor(Color.DKGRAY)
-        }
-        panel.addView(intro, matchWrap())
-        val gemini = EditText(this).apply {
-            hint = "Gemini API Key (ফাঁকা রাখলে আগেরটি থাকবে)"
-            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
-            setSingleLine(true)
-        }
-        panel.addView(gemini, matchWrap())
-        val groq = EditText(this).apply {
-            hint = "Groq API Key (ফাঁকা রাখলে আগেরটি থাকবে)"
-            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
-            setSingleLine(true)
-        }
-        panel.addView(groq, matchWrap())
-        val providerTitle = TextView(this).apply {
-            text = "Default AI Provider"
-            setTextColor(Color.DKGRAY)
-            textSize = 15f
-            setPadding(0, 18, 0, 4)
-        }
-        panel.addView(providerTitle, matchWrap())
+        val panel = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(36, 12, 36, 8) }
+        panel.addView(TextView(this).apply {
+            text = "API Key এই ডিভাইসে Android Keystore-ভিত্তিক encryption দিয়ে সংরক্ষিত হবে।"
+            textSize = 14f; setTextColor(Color.DKGRAY)
+        })
+        val gemini = EditText(this).apply { hint = "Gemini API Key"; inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD; setSingleLine(true) }
+        val groq = EditText(this).apply { hint = "Groq API Key"; inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD; setSingleLine(true) }
+        panel.addView(gemini); panel.addView(groq)
+        panel.addView(TextView(this).apply { text = "Default AI Provider"; setTextColor(Color.DKGRAY); setPadding(0, 16, 0, 4) })
         val choices = RadioGroup(this).apply { orientation = RadioGroup.VERTICAL }
-        val geminiChoice = RadioButton(this).apply { text = "Google Gemini"; id = 101 }
-        val groqChoice = RadioButton(this).apply { text = "Groq"; id = 102 }
-        choices.addView(geminiChoice)
-        choices.addView(groqChoice)
-        choices.check(if (activeProvider == AiProvider.GEMINI) 101 else 102)
-        panel.addView(choices, matchWrap())
-        val keyStatus = TextView(this).apply {
-            text = "Gemini: ${if (keyFor(AiProvider.GEMINI).isNotBlank()) "Key সংরক্ষিত" else "Key নেই"}  •  Groq: ${if (keyFor(AiProvider.GROQ).isNotBlank()) "Key সংরক্ষিত" else "Key নেই"}"
-            textSize = 12f
-            setTextColor(Color.DKGRAY)
-            setPadding(0, 10, 0, 0)
-        }
-        panel.addView(keyStatus, matchWrap())
-
-        val dialog = AlertDialog.Builder(this)
-            .setTitle("Hello • AI Provider Settings")
-            .setView(panel)
-            .setNegativeButton("বন্ধ করুন", null)
-            .setNeutralButton("নির্বাচিত Provider পরীক্ষা", null)
-            .setPositiveButton("সংরক্ষণ", null)
-            .create()
+        choices.addView(RadioButton(this).apply { text = "Google Gemini"; id = 101 })
+        choices.addView(RadioButton(this).apply { text = "Groq"; id = 102 })
+        choices.check(if (activeProvider == AiProvider.GEMINI) 101 else 102); panel.addView(choices)
+        val dialog = AlertDialog.Builder(this).setTitle("Hello • AI Settings").setView(panel)
+            .setNegativeButton("বন্ধ করুন", null).setNeutralButton("সংযোগ পরীক্ষা", null)
+            .setPositiveButton("সংরক্ষণ", null).create()
         dialog.setOnShowListener {
             dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
                 saveProviderSettings(gemini.text.toString().trim(), groq.text.toString().trim(),
                     if (choices.checkedRadioButtonId == 102) AiProvider.GROQ else AiProvider.GEMINI)
-                Toast.makeText(this, "AI Provider Settings সংরক্ষিত হয়েছে", Toast.LENGTH_SHORT).show()
-                dialog.dismiss()
+                Toast.makeText(this, "সেটিংস সংরক্ষিত হয়েছে", Toast.LENGTH_SHORT).show()
+                showPage("settings"); dialog.dismiss()
             }
             dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener {
                 val provider = if (choices.checkedRadioButtonId == 102) AiProvider.GROQ else AiProvider.GEMINI
                 val entered = if (provider == AiProvider.GEMINI) gemini.text.toString().trim() else groq.text.toString().trim()
                 val key = entered.ifBlank { keyFor(provider) }
-                if (key.isBlank()) {
-                    Toast.makeText(this, "আগে এই Provider-এর API Key দিন অথবা সংরক্ষণ করুন।", Toast.LENGTH_LONG).show()
-                } else {
-                    runProviderTest(provider, key)
-                }
+                if (key.isBlank()) Toast.makeText(this, "আগে API Key দিন", Toast.LENGTH_LONG).show()
+                else runProviderTest(provider, key)
             }
         }
         dialog.show()
@@ -247,35 +343,26 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         if (groqKey.isNotBlank()) editor.putString("groq_key", secureKeys.encrypt(groqKey))
         editor.putString("provider", provider.name).apply()
     }
-
     private fun runProviderTest(provider: AiProvider, key: String) {
-        statusText.text = "${provider.name} সংযোগ পরীক্ষা করছি…"
         worker.execute {
             try {
                 aiClient.generate(provider, key, "শুধু লিখুন: Hello সংযোগ সফল।")
-                runOnUiThread {
-                    statusText.text = "${provider.name} সংযোগ সফল হয়েছে।"
-                    Toast.makeText(this, "${provider.name} Connected", Toast.LENGTH_LONG).show()
-                }
+                runOnUiThread { Toast.makeText(this, "${provider.name} সংযোগ সফল", Toast.LENGTH_LONG).show() }
             } catch (e: Exception) {
-                runOnUiThread {
-                    statusText.text = "সংযোগ ব্যর্থ: ${e.message ?: "অজানা সমস্যা"}"
-                    Toast.makeText(this, "API সংযোগ পরীক্ষা ব্যর্থ হয়েছে", Toast.LENGTH_LONG).show()
-                }
+                runOnUiThread { Toast.makeText(this, "সংযোগ ব্যর্থ: ${e.message ?: "অজানা সমস্যা"}", Toast.LENGTH_LONG).show() }
             }
         }
     }
 
     private fun beginListening() {
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
-            requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 40)
-            return
+            requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 40); return
         }
-        if (speechRecognizer == null) return
+        if (speechRecognizer == null) {
+            Toast.makeText(this, "এই ডিভাইসে Speech Recognition নেই", Toast.LENGTH_LONG).show(); return
+        }
         try {
-            statusText.text = "শুনছি…"
-            heardText.text = "এখন বাংলায় কথা বলুন"
-            micButton.text = "শোনা হচ্ছে…"
+            statusText.text = "শুনছি…"; heardText.text = "এখন বাংলায় কথা বলুন"; micButton.text = "শোনা হচ্ছে…"
             val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
                 putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
                 putExtra(RecognizerIntent.EXTRA_LANGUAGE, "bn-BD")
@@ -285,8 +372,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             }
             speechRecognizer?.startListening(intent)
         } catch (_: Exception) {
-            statusText.text = "ভয়েস চালু করা যায়নি। আবার চেষ্টা করুন।"
-            micButton.text = "🎙  কথা বলুন"
+            statusText.text = "ভয়েস চালু করা যায়নি। আবার চেষ্টা করুন।"; micButton.text = "🎙  কথা বলুন"
         }
     }
 
@@ -296,13 +382,9 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         override fun onRmsChanged(rmsdB: Float) {}
         override fun onBufferReceived(buffer: ByteArray?) {}
         override fun onEndOfSpeech() { statusText.text = "আপনার কথা বুঝছি…" }
-        override fun onError(error: Int) {
-            statusText.text = "কথাটি বুঝতে পারিনি। আবার বলুন।"
-            micButton.text = "🎙  কথা বলুন"
-        }
+        override fun onError(error: Int) { statusText.text = "কথাটি বুঝতে পারিনি। আবার বলুন।"; micButton.text = "🎙  কথা বলুন" }
         override fun onResults(results: Bundle?) {
-            val matches = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
-            val spoken = matches?.firstOrNull().orEmpty()
+            val spoken = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull().orEmpty()
             heardText.text = if (spoken.isBlank()) "কোনো কথা পাওয়া যায়নি" else "আপনি বলেছেন: $spoken"
             micButton.text = "🎙  কথা বলুন"
             if (spoken.isNotBlank()) handleCommand(spoken)
@@ -315,67 +397,49 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         val command = raw.lowercase(Locale.forLanguageTag("bn-BD"))
         when {
             command.contains("গ্রক") || command.contains("groq") -> {
-                if (keyFor(AiProvider.GROQ).isBlank()) {
-                    speak("Groq API Key সেটিংসে যোগ করা নেই। আগে সেটিংসে Key যোগ করুন।")
-                } else {
-                    activeProvider = AiProvider.GROQ
-                    speak("ডিফল্ট AI Provider এখন Groq।")
-                }
+                if (keyFor(AiProvider.GROQ).isBlank()) speak("Groq API Key সেটিংসে যোগ করা নেই।")
+                else { activeProvider = AiProvider.GROQ; speak("ডিফল্ট AI Provider এখন Groq।") }
             }
             command.contains("জেমিনি") || command.contains("gemini") -> {
-                if (keyFor(AiProvider.GEMINI).isBlank()) {
-                    speak("Gemini API Key সেটিংসে যোগ করা নেই। আগে সেটিংসে Key যোগ করুন।")
-                } else {
-                    activeProvider = AiProvider.GEMINI
-                    speak("ডিফল্ট AI Provider এখন Gemini।")
-                }
+                if (keyFor(AiProvider.GEMINI).isBlank()) speak("Gemini API Key সেটিংসে যোগ করা নেই।")
+                else { activeProvider = AiProvider.GEMINI; speak("ডিফল্ট AI Provider এখন Gemini।") }
             }
-            command.contains("ওয়াইফাই") || command.contains("ওয়াইফাই") ||
-                command.contains("wifi") || command.contains("wi-fi") -> {
-                speak("ওয়াইফাই সেটিংস খুলছি। প্রয়োজন হলে আপনি সেখান থেকে পরিবর্তন করুন।")
+            command.contains("ওয়াইফাই") || command.contains("ওয়াইফাই") || command.contains("wifi") ->
                 startActivity(Intent(android.provider.Settings.ACTION_WIFI_SETTINGS))
-            }
-            command.contains("সেটিংস") || command.contains("settings") -> {
-                speak("ফোনের সেটিংস খুলছি।")
-                startActivity(Intent(android.provider.Settings.ACTION_SETTINGS))
-            }
+            command.contains("সেটিংস") || command.contains("settings") -> startActivity(Intent(android.provider.Settings.ACTION_SETTINGS))
             command.contains("সময়") || command.contains("কটা বাজে") -> {
-                val time = SimpleDateFormat("hh:mm a", Locale("bn", "BD")).format(Date())
-                speak("এখন সময় $time")
+                val time = SimpleDateFormat("hh:mm a", Locale("bn", "BD")).format(Date()); speak("এখন সময় $time")
             }
-            command.contains("তোমার নাম") || command.contains("কে তুমি") -> {
+            command.contains("তোমার নাম") || command.contains("কে তুমি") ->
                 speak("আমি Hello। নাঈম ভাইয়ের তৈরি আপনার ব্যক্তিগত ভয়েস AI সহকারী।")
-            }
             else -> askActiveProvider(raw)
         }
     }
 
-    private fun askActiveProvider(prompt: String) {
-        val provider = activeProvider
-        val key = keyFor(provider)
-        if (key.isBlank()) {
-            speak("AI ব্যবহার করতে Settings থেকে Gemini অথবা Groq API Key যোগ করুন।")
-            return
-        }
+    private fun askActiveProvider(prompt: String, onAnswer: ((String) -> Unit)? = null) {
+        val provider = activeProvider; val key = keyFor(provider)
+        if (key.isBlank()) { speak("AI ব্যবহার করতে Settings থেকে Gemini অথবা Groq API Key যোগ করুন।"); return }
         statusText.text = "${provider.name} ভাবছে…"
         worker.execute {
             try {
                 val answer = aiClient.generate(provider, key, prompt)
-                runOnUiThread { speak(answer) }
+                runOnUiThread {
+                    if (onAnswer != null) onAnswer(answer) else { history.add(prompt to answer); speak(answer) }
+                }
             } catch (e: Exception) {
                 runOnUiThread {
-                    speak("AI সংযোগে সমস্যা হয়েছে: ${e.message ?: "আবার চেষ্টা করুন"}")
+                    val message = "AI সংযোগে সমস্যা হয়েছে: ${e.message ?: "আবার চেষ্টা করুন"}"
+                    if (onAnswer != null) onAnswer(message) else speak(message)
                 }
             }
         }
     }
 
     private fun speak(message: String) {
-        statusText.text = message
+        if (::statusText.isInitialized) statusText.text = message
         if (ttsReady) textToSpeech?.speak(message, TextToSpeech.QUEUE_FLUSH, null, "hello-response")
         else Toast.makeText(this, message, Toast.LENGTH_LONG).show()
     }
-
     override fun onInit(status: Int) {
         if (status == TextToSpeech.SUCCESS) {
             val result = textToSpeech?.setLanguage(Locale("bn", "BD"))
@@ -386,23 +450,21 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             }
         }
     }
-
-    override fun onRequestPermissionsResult(
-        requestCode: Int, permissions: Array<out String>, grantResults: IntArray
-    ) {
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
-        if (requestCode == 40 && grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED) {
-            beginListening()
-        } else if (requestCode == 40) {
-            statusText.text = "ভয়েস ব্যবহারের জন্য Microphone Permission প্রয়োজন।"
-        }
+        if (requestCode == 40 && grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED) beginListening()
+        else if (requestCode == 40) statusText.text = "ভয়েস ব্যবহারের জন্য Microphone Permission প্রয়োজন।"
     }
-
     override fun onDestroy() {
-        speechRecognizer?.destroy()
-        textToSpeech?.stop()
-        textToSpeech?.shutdown()
-        worker.shutdownNow()
+        speechRecognizer?.destroy(); textToSpeech?.stop(); textToSpeech?.shutdown(); worker.shutdownNow()
         super.onDestroy()
+    }
+    companion object {
+        private const val bg = 0xFF05030D.toInt()
+        private const val muted = 0xFFAAA2C8.toInt()
+        private const val line = 0xFF282044.toInt()
+        private const val blue = 0xFF36B8FF.toInt()
+        private const val cyan = 0xFF35C9FF.toInt()
+        private const val violet = 0xFFB46CFF.toInt()
     }
 }

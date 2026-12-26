@@ -8,6 +8,8 @@
     </queries>
     <application
         android:allowBackup="false"
+        android:icon="@drawable/hello_icon"
+        android:roundIcon="@drawable/hello_icon"
         android:label="Hello"
         android:theme="@style/AppTheme"
         android:supportsRtl="true">
