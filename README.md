@@ -1,0 +1,27 @@
+# Hello — Native Android Voice AI
+
+**Founder, creator and owner:** নাঈম ভাই  
+**Origin:** Patharghata, Barguna, Bangladesh  
+**Primary language:** বাংলা  
+**Platform:** Native Android (Kotlin)
+
+## Current MVP
+- Dark Hello voice-assistant interface
+- Bengali speech recognition through Android's speech service
+- Bengali text-to-speech where the device supports it
+- Microphone permission handling
+- Basic voice commands for opening Android Settings and Wi-Fi Settings, telling the time, and identifying Hello
+
+## Build an APK
+A GitHub Actions workflow builds a debug APK on every push to the main branch and can also be started manually.
+
+1. Open the repository's Actions tab.
+2. Select Hello Android APK.
+3. Open a successful workflow run.
+4. Download the Hello-Android-debug-APK artifact.
+5. Extract the ZIP to get app-debug.apk.
+
+## Important limitations
+This is an initial MVP, not the completed all-agent phone controller. Speech recognition and Bengali TTS depend on Android services and installed language support. The first version listens after the user taps the microphone; always-on wake-word listening, multi-agent orchestration, broad app control, and background execution are not implemented yet.
+
+The app does not silently record audio. Microphone access is requested at runtime.
