@@ -182,13 +182,13 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         val gemini = EditText(this).apply {
             hint = "Gemini API Key (ফাঁকা রাখলে আগেরটি থাকবে)"
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
-            singleLine = true
+            setSingleLine(true)
         }
         panel.addView(gemini, matchWrap())
         val groq = EditText(this).apply {
             hint = "Groq API Key (ফাঁকা রাখলে আগেরটি থাকবে)"
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
-            singleLine = true
+            setSingleLine(true)
         }
         panel.addView(groq, matchWrap())
         val providerTitle = TextView(this).apply {
