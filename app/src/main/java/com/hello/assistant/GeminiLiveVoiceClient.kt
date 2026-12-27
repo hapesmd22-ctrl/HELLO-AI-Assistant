@@ -63,6 +63,18 @@ class GeminiLiveVoiceClient(
         socket = client.newWebSocket(Request.Builder().url(url).build(), object : WebSocketListener() {
             override fun onOpen(webSocket: WebSocket, response: Response) {
                 listener.onStatus("Gemini Live সংযুক্ত—প্রস্তুত হচ্ছে…")
+                val mood = context.getSharedPreferences("hello_ai_settings", Context.MODE_PRIVATE)
+                    .getString("hello_mood", "স্বাভাবিক") ?: "স্বাভাবিক"
+                val moodGuide = when (mood) {
+                    "বন্ধুত্বপূর্ণ" -> "বন্ধুত্বপূর্ণ ও সহজভাবে কথা বলো।"
+                    "হাসিখুশি" -> "প্রাণবন্ত ও উপযুক্ত হালকা হাস্যরসের সঙ্গে কথা বলো।"
+                    "যত্নশীল" -> "সহানুভূতিশীল ও শান্তভাবে কথা বলো, বাস্তব সম্পর্কের বিকল্প দাবি কোরো না।"
+                    "শিক্ষকসুলভ" -> "শিক্ষকের মতো ধাপে ধাপে বুঝিয়ে বলো।"
+                    "পেশাদার" -> "পেশাদার ও নির্ভুলভাবে কথা বলো।"
+                    "গম্ভীর" -> "সরাসরি ও গম্ভীরভাবে কথা বলো।"
+                    "Companion" -> "উষ্ণ ও সহায়ক সঙ্গীর মতো কথা বলো, বাস্তব প্রেমের সম্পর্কের দাবি কোরো না।"
+                    else -> "স্বাভাবিকভাবে কথা বলো।"
+                }
                 val setup = JSONObject().put("setup", JSONObject()
                     .put("model", "models/gemini-3.8-live")
                     .put("generationConfig", JSONObject().put("responseModalities", org.json.JSONArray().put("AUDIO")))
