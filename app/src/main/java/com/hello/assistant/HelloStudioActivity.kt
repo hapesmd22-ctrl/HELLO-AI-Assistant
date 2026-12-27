@@ -10,6 +10,7 @@ import android.net.Uri
 import android.os.Bundle
 import android.provider.OpenableColumns
 import android.view.Gravity
+import android.view.MotionEvent
 import android.view.View
 import android.widget.Button
 import android.widget.LinearLayout
@@ -25,6 +26,7 @@ import javax.microedition.khronos.opengles.GL10
 class HelloStudioActivity : Activity() {
     private lateinit var office: GLSurfaceView
     private lateinit var status: TextView
+    private val officeRenderer = HelloOfficeRenderer()
     private val departments = listOf(
         "Hello Coordinator" to "কাজের পরিকল্পনা ও সমন্বয়",
         "Design Department" to "UI, গ্রাফিক্স ও অভিজ্ঞতা",
@@ -56,8 +58,21 @@ class HelloStudioActivity : Activity() {
         })
         office = GLSurfaceView(this).apply {
             setEGLContextClientVersion(2)
-            setRenderer(HelloOfficeRenderer())
+            setRenderer(officeRenderer)
             renderMode = GLSurfaceView.RENDERMODE_CONTINUOUSLY
+            var previousX = 0f
+            setOnTouchListener { _, event ->
+                when (event.actionMasked) {
+                    MotionEvent.ACTION_DOWN -> { previousX = event.x; true }
+                    MotionEvent.ACTION_MOVE -> {
+                        officeRenderer.rotateBy((event.x - previousX) * 0.55f)
+                        previousX = event.x
+                        requestRender()
+                        true
+                    }
+                    else -> true
+                }
+            }
         }
         root.addView(office, LinearLayout.LayoutParams(-1, dp(250)))
         val scrollContent = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
@@ -131,6 +146,7 @@ private class HelloOfficeRenderer : GLSurfaceView.Renderer {
     private var color = 0
     private lateinit var cube: FloatBuffer
     private var angle = -28f
+    fun rotateBy(delta: Float) { angle = (angle + delta).coerceIn(-120f, 120f) }
     override fun onSurfaceCreated(gl: GL10?, config: EGLConfig?) {
         GLES20.glClearColor(.018f, .025f, .065f, 1f)
         GLES20.glEnable(GLES20.GL_DEPTH_TEST)
