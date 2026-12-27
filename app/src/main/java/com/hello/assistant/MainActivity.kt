@@ -22,6 +22,8 @@ import android.widget.*
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import org.json.JSONArray
+import org.json.JSONObject
 import java.util.concurrent.Executors
 
 class MainActivity : Activity(), TextToSpeech.OnInitListener {
@@ -53,6 +55,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         window.navigationBarColor = Color.rgb(5, 3, 13)
         window.decorView.systemUiVisibility = 0
         textToSpeech = TextToSpeech(this, this)
+        restoreHistory()
         buildShell()
         if (SpeechRecognizer.isRecognitionAvailable(this)) {
             speechRecognizer = SpeechRecognizer.createSpeechRecognizer(this)
@@ -197,9 +200,14 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             val question = prompt.text.toString().trim()
             if (question.isNotBlank()) {
                 history.add(question to "উত্তর তৈরি হচ্ছে…")
+                val historyIndex = history.lastIndex
+                persistHistory()
                 showPage("chat")
                 askActiveProvider(question) { answer ->
-                    history[history.lastIndex] = question to answer
+                    if (historyIndex in history.indices) {
+                        history[historyIndex] = question to answer
+                        persistHistory()
+                    }
                     showPage("chat")
                 }
             }
@@ -219,7 +227,9 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             card.addView(label(item.second, 13f, muted, false))
             c.addView(card)
         }
-        if (history.isNotEmpty()) c.addView(button("ইতিহাস মুছুন", true) { history.clear(); showPage("history") })
+        if (history.isNotEmpty()) c.addView(button("ইতিহাস মুছুন", true) {
+            history.clear(); persistHistory(); showPage("history")
+        })
     }
 
     private fun showSettingsPage() {
@@ -419,13 +429,17 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
 
     private fun askActiveProvider(prompt: String, onAnswer: ((String) -> Unit)? = null) {
         val provider = activeProvider; val key = keyFor(provider)
-        if (key.isBlank()) { speak("AI ব্যবহার করতে Settings থেকে Gemini অথবা Groq API Key যোগ করুন।"); return }
-        statusText.text = "${provider.name} ভাবছে…"
+        if (key.isBlank()) {
+            val message = "AI ব্যবহার করতে Settings থেকে Gemini অথবা Groq API Key যোগ করুন।"
+            if (onAnswer != null) onAnswer(message) else speak(message)
+            return
+        }
+        if (::statusText.isInitialized) statusText.text = "${provider.name} ভাবছে…"
         worker.execute {
             try {
                 val answer = aiClient.generate(provider, key, prompt)
                 runOnUiThread {
-                    if (onAnswer != null) onAnswer(answer) else { history.add(prompt to answer); speak(answer) }
+                    if (onAnswer != null) onAnswer(answer) else { history.add(prompt to answer); persistHistory(); speak(answer) }
                 }
             } catch (e: Exception) {
                 runOnUiThread {
@@ -434,6 +448,27 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 }
             }
         }
+    }
+
+
+    private fun restoreHistory() {
+        try {
+            val saved = JSONArray(prefs.getString("conversation_history", "[]") ?: "[]")
+            for (i in 0 until saved.length()) {
+                val item = saved.optJSONObject(i) ?: continue
+                history.add(item.optString("question") to item.optString("answer"))
+            }
+        } catch (_: Exception) {
+            history.clear()
+        }
+    }
+
+    private fun persistHistory() {
+        val saved = JSONArray()
+        history.forEach { (question, answer) ->
+            saved.put(JSONObject().put("question", question).put("answer", answer))
+        }
+        prefs.edit().putString("conversation_history", saved.toString()).apply()
     }
 
     private fun speak(message: String) {
