@@ -6,6 +6,28 @@ import android.view.accessibility.AccessibilityNodeInfo
 
 /** User-enabled accessibility bridge. Visible text is stored locally only. */
 class HelloAccessibilityService : AccessibilityService() {
+    override fun onServiceConnected() { super.onServiceConnected(); active = this }
+    override fun onDestroy() { if (active === this) active = null; super.onDestroy() }
+
+    fun goHome(): Boolean = performGlobalAction(GLOBAL_ACTION_HOME)
+    fun goBack(): Boolean = performGlobalAction(GLOBAL_ACTION_BACK)
+    fun showRecents(): Boolean = performGlobalAction(GLOBAL_ACTION_RECENTS)
+
+    fun clickVisibleText(target: String): Boolean {
+        val root = rootInActiveWindow ?: return false
+        return clickNode(root, target.trim().lowercase())
+    }
+
+    private fun clickNode(node: AccessibilityNodeInfo?, target: String): Boolean {
+        if (node == null || target.isBlank()) return false
+        val text = (node.text?.toString() + " " + node.contentDescription?.toString()).lowercase()
+        if (text.contains(target) && node.isVisibleToUser && node.isClickable) {
+            return node.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+        }
+        for (i in 0 until node.childCount) if (clickNode(node.getChild(i), target)) return true
+        return false
+    }
+
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         if (event == null) return
         val root = rootInActiveWindow ?: return
@@ -21,4 +43,9 @@ class HelloAccessibilityService : AccessibilityService() {
         for (i in 0 until node.childCount) collectText(node.getChild(i), output, depth + 1)
     }
     override fun onInterrupt() = Unit
+
+    companion object {
+        @Volatile var active: HelloAccessibilityService? = null
+            private set
+    }
 }
