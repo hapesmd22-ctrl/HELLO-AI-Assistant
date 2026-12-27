@@ -278,6 +278,14 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 .setMessage("API Key Android Keystore-ভিত্তিক encryption দিয়ে ডিভাইসে সংরক্ষিত হয়। Microphone permission শুধু ভয়েস ব্যবহারের সময় চাওয়া হয়।")
                 .setPositiveButton("ঠিক আছে", null).show()
         })
+        c.addView(cardColumn().apply {
+            addView(label("HELLO PERSONALIZATION", 13f, violet, true))
+            addView(label("কথোপকথনের ধরন এবং Android Permission", 12f, Color.WHITE, false))
+            addView(button("Mood নির্বাচন", false) { showMoodSettings() })
+            addView(button("Permission Center খুলুন", true) {
+                startActivity(Intent(this@MainActivity, PermissionCenterActivity::class.java))
+            })
+        })
         c.addView(button("ফোনের Settings খুলুন", true) { startActivity(Intent(android.provider.Settings.ACTION_SETTINGS)) })
     }
 
@@ -603,6 +611,18 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         }
     }
 
+    private fun showMoodSettings() {
+        val moods = arrayOf("স্বাভাবিক", "বন্ধুত্বপূর্ণ", "হাসিখুশি", "যত্নশীল", "শিক্ষকসুলভ", "পেশাদার", "গম্ভীর", "Companion")
+        val current = prefs.getString("hello_mood", "স্বাভাবিক") ?: "স্বাভাবিক"
+        val selected = moods.indexOf(current).coerceAtLeast(0)
+        AlertDialog.Builder(this).setTitle("Hello Mood")
+            .setSingleChoiceItems(moods, selected) { dialog, which ->
+                prefs.edit().putString("hello_mood", moods[which]).apply()
+                speak("Hello-এর কথোপকথনের ধরন এখন " + moods[which])
+                dialog.dismiss()
+            }.setNegativeButton("বন্ধ", null).show()
+    }
+
     private fun askActiveProvider(prompt: String, onAnswer: ((String) -> Unit)? = null) {
         val provider = activeProvider
         val key = keyFor(provider)
@@ -616,7 +636,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         if (::statusText.isInitialized) statusText.text = "${provider.name} দ্রুত উত্তর তৈরি করছে…"
         worker.execute {
             try {
-                val (answer, usedProvider) = aiClient.generateWithFallback(provider, key, backupProvider, backupKey, prompt)
+                val (answer, usedProvider) = aiClient.generateWithFallback(provider, key, backupProvider, backupKey, effectivePrompt)
                 runOnUiThread {
                     if (onAnswer != null) onAnswer(if (usedProvider != provider) "(${usedProvider.name} বিকল্প সংযোগ)\n\n$answer" else answer)
                     else { history.add(prompt to answer); persistHistory(); speak(answer) }
