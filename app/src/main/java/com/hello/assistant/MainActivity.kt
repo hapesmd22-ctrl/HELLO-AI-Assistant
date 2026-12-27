@@ -17,6 +17,7 @@ import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
 import android.speech.tts.TextToSpeech
+import android.speech.tts.Voice
 import android.speech.tts.UtteranceProgressListener
 import android.text.InputType
 import android.view.Gravity
@@ -440,13 +441,65 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     }
 
     private fun openVoiceSettings() {
-        val options = arrayOf("কণ্ঠ পরীক্ষা করুন", "Text-to-Speech ইঞ্জিন সেটিংস")
-        AlertDialog.Builder(this).setTitle("Hello • Voice Studio")
-            .setItems(options) { _, which ->
-                if (which == 0) speak("আসসালামু আলাইকুম। আমি Hello, আপনার সঙ্গে স্বাভাবিকভাবে কথা বলার চেষ্টা করছি।")
-                else runCatching { startActivity(Intent("android.settings.TTS_SETTINGS")) }
-                    .onFailure { Toast.makeText(this, "ফোনের Settings থেকে Text-to-Speech খুলুন", Toast.LENGTH_LONG).show() }
-            }.show()
+        val tts = textToSpeech
+        val installed = tts?.voices.orEmpty()
+            .filter { it.locale.language.equals("bn", ignoreCase = true) && !it.features.contains("notInstalled") }
+            .sortedByDescending { it.quality }
+        val voiceNames = installed.map { voice ->
+            "${voice.name} • ${if (voice.quality >= Voice.QUALITY_HIGH) "উচ্চ মান" else "সাধারণ মান"}"
+        }.toTypedArray()
+        val currentVoice = prefs.getString("voice_name", "") ?: ""
+        val selectedVoice = installed.indexOfFirst { it.name == currentVoice }.let { if (it >= 0) it else 0 }
+        val voicePicker = Spinner(this).apply {
+            adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item,
+                if (voiceNames.isNotEmpty()) voiceNames else arrayOf("ফোনের ডিফল্ট বাংলা কণ্ঠ"))
+            if (voiceNames.isNotEmpty()) setSelection(selectedVoice)
+            isEnabled = voiceNames.isNotEmpty()
+        }
+        val rate = SeekBar(this).apply { max = 100; progress = (prefs.getFloat("voice_rate", 0.94f) * 100).toInt().coerceIn(65, 130) }
+        val pitch = SeekBar(this).apply { max = 100; progress = (prefs.getFloat("voice_pitch", 1f) * 50).toInt().coerceIn(30, 85) }
+        val panel = column().apply {
+            setPadding(dp(20), dp(8), dp(20), dp(4))
+            addView(label("বাংলা কণ্ঠ", 13f, Color.WHITE, true))
+            addView(voicePicker)
+            addView(label("কথার গতি", 12f, muted, true).apply { setPadding(0, dp(12), 0, 0) })
+            addView(rate)
+            addView(label("কণ্ঠের Pitch", 12f, muted, true).apply { setPadding(0, dp(8), 0, 0) })
+            addView(pitch)
+            addView(label(if (installed.isEmpty()) "এই ফোনে আলাদা বাংলা ভয়েস পাওয়া যায়নি। TTS সেটিংস থেকে বাংলা ভয়েস ডেটা যোগ করুন।" else "পরিবর্তনগুলো সংরক্ষণ করে নমুনা শুনতে পারবেন।", 11f, muted, false))
+        }
+        val dialog = AlertDialog.Builder(this).setTitle("Hello • Voice Studio")
+            .setView(panel)
+            .setPositiveButton("সংরক্ষণ ও পরীক্ষা", null)
+            .setNeutralButton("TTS সেটিংস", null)
+            .setNegativeButton("বন্ধ", null).create()
+        dialog.setOnShowListener {
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                val speed = (rate.progress / 100f).coerceIn(0.65f, 1.3f)
+                val tone = (pitch.progress / 50f).coerceIn(0.6f, 1.7f)
+                prefs.edit().putFloat("voice_rate", speed).putFloat("voice_pitch", tone)
+                    .putString("voice_name", installed.getOrNull(voicePicker.selectedItemPosition)?.name ?: "").apply()
+                applyVoicePreferences()
+                speak("আসসালামু আলাইকুম। আমি Hello। ভয়েস সেটিংস সংরক্ষণ হয়েছে।")
+                dialog.dismiss()
+            }
+            dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener {
+                runCatching { startActivity(Intent("android.settings.TTS_SETTINGS")) }
+                dialog.dismiss()
+            }
+        }
+        dialog.show()
+    }
+
+    private fun applyVoicePreferences() {
+        val tts = textToSpeech ?: return
+        tts.setSpeechRate(prefs.getFloat("voice_rate", 0.94f))
+        tts.setPitch(prefs.getFloat("voice_pitch", 1.0f))
+        val wanted = prefs.getString("voice_name", "") ?: ""
+        val selected = tts.voices?.firstOrNull { it.name == wanted && !it.features.contains("notInstalled") }
+            ?: tts.voices?.filter { it.locale.language.equals("bn", true) && !it.features.contains("notInstalled") }
+                ?.maxByOrNull { it.quality }
+        if (selected != null) tts.voice = selected
     }
 
     private val recognitionListener = object : RecognitionListener {
@@ -571,12 +624,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             }
             if (ttsReady) {
                 // Prefer the best-quality installed Bengali voice on this phone.
-                val bengaliVoice = textToSpeech?.voices
-                    ?.filter { it.locale.language.equals("bn", ignoreCase = true) }
-                    ?.maxByOrNull { it.quality }
-                if (bengaliVoice != null) textToSpeech?.voice = bengaliVoice
-                textToSpeech?.setSpeechRate(0.94f)
-                textToSpeech?.setPitch(1.0f)
+                applyVoicePreferences()
             }
             textToSpeech?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
                 override fun onStart(utteranceId: String?) {}
