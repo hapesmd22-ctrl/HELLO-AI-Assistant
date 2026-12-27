@@ -11,10 +11,13 @@ import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.os.BatteryManager
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
 import android.speech.tts.TextToSpeech
+import android.speech.tts.UtteranceProgressListener
 import android.text.InputType
 import android.view.Gravity
 import android.view.View
@@ -34,6 +37,9 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private lateinit var heardText: TextView
     private lateinit var micButton: Button
     private var ttsReady = false
+    private val mainHandler = Handler(Looper.getMainLooper())
+    @Volatile private var voiceSessionActive = false
+    @Volatile private var listeningNow = false
     private val worker = Executors.newFixedThreadPool(3)
     private val secureKeys = SecureKeyStore()
     private val aiClient = AiProviderClient()
@@ -143,7 +149,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             gravity = Gravity.CENTER; setPadding(dp(4), dp(5), dp(4), dp(8))
         }
         hero.addView(heardText)
-        micButton = button("🎙  কথা বলুন", false) { beginListening() }
+        micButton = button("☎  হ্যান্ডস-ফ্রি কথা বলুন", false) { beginListening() }
         hero.addView(micButton, LinearLayout.LayoutParams(-1, dp(54)).apply { topMargin = dp(8) })
         hero.addView(label("▂ ▅ ▇ ▄ ▆ ▃ ▇ ▅ ▂", 22f, violet, true).apply { gravity = Gravity.CENTER; setPadding(0, dp(8), 0, dp(4)) })
         c.addView(hero, LinearLayout.LayoutParams(-1, -2))
@@ -167,17 +173,17 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         val c = scrollPage(); c.gravity = Gravity.CENTER
         val avatar = ImageView(this).apply { setImageResource(R.drawable.hello_icon); scaleType = ImageView.ScaleType.CENTER_CROP }
         c.addView(avatar, LinearLayout.LayoutParams(dp(250), dp(250)).apply { gravity = Gravity.CENTER })
-        c.addView(label("কথা শুনছি…", 25f, Color.WHITE, true).apply { gravity = Gravity.CENTER; setPadding(0, dp(16), 0, 0) })
-        statusText = label("আপনার কথা বলুন", 15f, muted, false).apply { gravity = Gravity.CENTER; setPadding(0, dp(8), 0, dp(8)) }
+        c.addView(label("HELLO LIVE VOICE", 12f, violet, true).apply { gravity = Gravity.CENTER; setPadding(0, dp(12), 0, 0) })
+        statusText = label(if (voiceSessionActive) "লাইভ কথোপকথন চালু" else "কথা বলার জন্য প্রস্তুত", 23f, Color.WHITE, true).apply { gravity = Gravity.CENTER; setPadding(0, dp(8), 0, dp(8)) }
         c.addView(statusText)
-        heardText = label("ভয়েস কমান্ডের জন্য মাইক্রোফোন চাপুন", 13f, muted, false).apply { gravity = Gravity.CENTER }
+        heardText = label("একবার চালু করুন—প্রতিটি উত্তরের পর Hello নিজে থেকেই আবার শুনবে।", 13f, muted, false).apply { gravity = Gravity.CENTER }
         c.addView(heardText)
-        micButton = button("🎙  কথা বলুন", false) { beginListening() }
-        c.addView(micButton, LinearLayout.LayoutParams(-1, dp(56)).apply { topMargin = dp(28) })
-        c.addView(button("■  থামুন", true) {
-            speechRecognizer?.cancel(); textToSpeech?.stop()
-            statusText.text = "ভয়েস থামানো হয়েছে"; micButton.text = "🎙  কথা বলুন"
-        }, LinearLayout.LayoutParams(-1, dp(48)).apply { topMargin = dp(10) })
+        micButton = button(if (voiceSessionActive) "●  কথোপকথন চলছে" else "☎  লাইভ কথোপকথন শুরু", false) { beginListening() }
+        c.addView(micButton, LinearLayout.LayoutParams(-1, dp(58)).apply { topMargin = dp(24) })
+        c.addView(button("■  কল শেষ করুন", true) { stopVoiceSession() },
+            LinearLayout.LayoutParams(-1, dp(50)).apply { topMargin = dp(10) })
+        c.addView(button("🔊  ভয়েস সেটিংস", true) { openVoiceSettings() },
+            LinearLayout.LayoutParams(-1, dp(48)).apply { topMargin = dp(10) })
     }
 
     private fun showChat() {
@@ -372,35 +378,92 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         if (speechRecognizer == null) {
             Toast.makeText(this, "এই ডিভাইসে Speech Recognition নেই", Toast.LENGTH_LONG).show(); return
         }
+        voiceSessionActive = true
+        window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        startListeningTurn()
+    }
+
+    private fun startListeningTurn() {
+        if (!voiceSessionActive || listeningNow || isFinishing) return
+        if (textToSpeech?.isSpeaking == true) {
+            scheduleListening(500); return
+        }
         try {
-            statusText.text = "শুনছি…"; heardText.text = "এখন বাংলায় কথা বলুন"; micButton.text = "শোনা হচ্ছে…"
             val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
                 putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
                 putExtra(RecognizerIntent.EXTRA_LANGUAGE, "bn-BD")
                 putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, "bn-BD")
-                putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, false)
-                putExtra(RecognizerIntent.EXTRA_PROMPT, "Hello-কে বাংলায় নির্দেশ দিন")
+                putExtra(RecognizerIntent.EXTRA_ONLY_RETURN_LANGUAGE_PREFERENCE, false)
+                putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
+                putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 3)
+                putExtra(RecognizerIntent.EXTRA_PROMPT, "Hello-কে বাংলায় বলুন")
             }
+            listeningNow = true
+            if (::statusText.isInitialized) statusText.text = "আমি শুনছি… কথা বলুন"
+            if (::heardText.isInitialized) heardText.text = "কথা শেষ হলে Hello উত্তর দেবে—আবার মাইক চাপতে হবে না।"
+            if (::micButton.isInitialized) micButton.text = "●  শুনছি…"
             speechRecognizer?.startListening(intent)
         } catch (_: Exception) {
-            statusText.text = "ভয়েস চালু করা যায়নি। আবার চেষ্টা করুন।"; micButton.text = "🎙  কথা বলুন"
+            listeningNow = false
+            if (::statusText.isInitialized) statusText.text = "মাইক্রোফোন চালু করা যায়নি"
+            scheduleListening(1200)
         }
     }
 
+    private fun scheduleListening(delayMs: Long = 450) {
+        mainHandler.removeCallbacksAndMessages(null)
+        if (!voiceSessionActive) return
+        mainHandler.postDelayed({ startListeningTurn() }, delayMs)
+    }
+
+    private fun stopVoiceSession() {
+        voiceSessionActive = false
+        listeningNow = false
+        mainHandler.removeCallbacksAndMessages(null)
+        runCatching { speechRecognizer?.cancel() }
+        textToSpeech?.stop()
+        window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        if (::statusText.isInitialized) statusText.text = "কথোপকথন শেষ হয়েছে"
+        if (::heardText.isInitialized) heardText.text = "আবার কথা বলতে লাইভ কথোপকথন শুরু করুন।"
+        if (::micButton.isInitialized) micButton.text = "☎  লাইভ কথোপকথন শুরু"
+    }
+
+    private fun openVoiceSettings() {
+        val options = arrayOf("কণ্ঠ পরীক্ষা করুন", "Text-to-Speech ইঞ্জিন সেটিংস")
+        AlertDialog.Builder(this).setTitle("Hello • Voice Studio")
+            .setItems(options) { _, which ->
+                if (which == 0) speak("আসসালামু আলাইকুম। আমি Hello, আপনার সঙ্গে স্বাভাবিকভাবে কথা বলার চেষ্টা করছি।")
+                else runCatching { startActivity(Intent("com.android.settings.TTS_SETTINGS")) }
+                    .onFailure { Toast.makeText(this, "ফোনের Settings থেকে Text-to-Speech খুলুন", Toast.LENGTH_LONG).show() }
+            }.show()
+    }
+
     private val recognitionListener = object : RecognitionListener {
-        override fun onReadyForSpeech(params: Bundle?) { statusText.text = "আমি মনোযোগ দিয়ে শুনছি" }
-        override fun onBeginningOfSpeech() {}
+        override fun onReadyForSpeech(params: Bundle?) { if (::statusText.isInitialized) statusText.text = "আমি মনোযোগ দিয়ে শুনছি" }
+        override fun onBeginningOfSpeech() { if (::statusText.isInitialized) statusText.text = "বলুন, আমি শুনছি…" }
         override fun onRmsChanged(rmsdB: Float) {}
         override fun onBufferReceived(buffer: ByteArray?) {}
-        override fun onEndOfSpeech() { statusText.text = "আপনার কথা বুঝছি…" }
-        override fun onError(error: Int) { statusText.text = "কথাটি বুঝতে পারিনি। আবার বলুন।"; micButton.text = "🎙  কথা বলুন" }
-        override fun onResults(results: Bundle?) {
-            val spoken = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull().orEmpty()
-            heardText.text = if (spoken.isBlank()) "কোনো কথা পাওয়া যায়নি" else "আপনি বলেছেন: $spoken"
-            micButton.text = "🎙  কথা বলুন"
-            if (spoken.isNotBlank()) handleCommand(spoken)
+        override fun onEndOfSpeech() { listeningNow = false; if (::statusText.isInitialized) statusText.text = "আপনার কথা বুঝছি…" }
+        override fun onError(error: Int) {
+            listeningNow = false
+            if (voiceSessionActive) {
+                if (::statusText.isInitialized) statusText.text = if (error == SpeechRecognizer.ERROR_NO_MATCH) "কথা পরিষ্কার শোনা যায়নি—আবার শুনছি…" else "ভয়েস সংযোগ পুনরায় চালু করছি…"
+                scheduleListening(if (error == SpeechRecognizer.ERROR_NO_MATCH || error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT) 350 else 1100)
+            } else {
+                if (::statusText.isInitialized) statusText.text = "কথাটি বুঝতে পারিনি। আবার চেষ্টা করুন।"
+                if (::micButton.isInitialized) micButton.text = "☎  লাইভ কথোপকথন শুরু"
+            }
         }
-        override fun onPartialResults(partialResults: Bundle?) {}
+        override fun onResults(results: Bundle?) {
+            listeningNow = false
+            val spoken = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull().orEmpty()
+            if (::heardText.isInitialized) heardText.text = if (spoken.isBlank()) "কোনো কথা পাওয়া যায়নি" else "আপনি বলেছেন: $spoken"
+            if (spoken.isNotBlank()) handleCommand(spoken) else scheduleListening(350)
+        }
+        override fun onPartialResults(partialResults: Bundle?) {
+            val partial = partialResults?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()
+            if (!partial.isNullOrBlank() && ::heardText.isInitialized) heardText.text = "শুনছি: $partial"
+        }
         override fun onEvent(eventType: Int, params: Bundle?) {}
     }
 
@@ -415,9 +478,12 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 if (keyFor(AiProvider.GEMINI).isBlank()) speak("Gemini API Key সেটিংসে যোগ করা নেই।")
                 else { activeProvider = AiProvider.GEMINI; speak("ডিফল্ট AI Provider এখন Gemini।") }
             }
-            command.contains("ওয়াইফাই") || command.contains("ওয়াইফাই") || command.contains("wifi") ->
-                startActivity(Intent(android.provider.Settings.ACTION_WIFI_SETTINGS))
-            command.contains("সেটিংস") || command.contains("settings") -> startActivity(Intent(android.provider.Settings.ACTION_SETTINGS))
+            command.contains("ওয়াইফাই") || command.contains("ওয়াইফাই") || command.contains("wifi") -> {
+                speak("Wi-Fi সেটিংস খুলছি।"); startActivity(Intent(android.provider.Settings.ACTION_WIFI_SETTINGS))
+            }
+            command.contains("সেটিংস") || command.contains("settings") -> {
+                speak("ফোনের সেটিংস খুলছি।"); startActivity(Intent(android.provider.Settings.ACTION_SETTINGS))
+            }
             command.contains("সময়") || command.contains("কটা বাজে") -> {
                 val time = SimpleDateFormat("hh:mm a", Locale("bn", "BD")).format(Date()); speak("এখন সময় $time")
             }
@@ -477,8 +543,12 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
 
     private fun speak(message: String) {
         if (::statusText.isInitialized) statusText.text = message
-        if (ttsReady) textToSpeech?.speak(message, TextToSpeech.QUEUE_FLUSH, null, "hello-response")
-        else Toast.makeText(this, message, Toast.LENGTH_LONG).show()
+        if (ttsReady) {
+            textToSpeech?.speak(message, TextToSpeech.QUEUE_FLUSH, null, "hello-response")
+        } else {
+            Toast.makeText(this, message, Toast.LENGTH_LONG).show()
+            scheduleListening(900)
+        }
     }
     override fun onInit(status: Int) {
         if (status == TextToSpeech.SUCCESS) {
@@ -488,6 +558,22 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 val fallback = textToSpeech?.setLanguage(Locale("bn"))
                 ttsReady = fallback != TextToSpeech.LANG_MISSING_DATA && fallback != TextToSpeech.LANG_NOT_SUPPORTED
             }
+            if (ttsReady) {
+                // Prefer the best-quality installed Bengali voice on this phone.
+                val bengaliVoice = textToSpeech?.voices
+                    ?.filter { it.locale.language.equals("bn", ignoreCase = true) }
+                    ?.maxByOrNull { it.quality }
+                if (bengaliVoice != null) textToSpeech?.voice = bengaliVoice
+                textToSpeech?.setSpeechRate(0.94f)
+                textToSpeech?.setPitch(1.0f)
+            }
+            textToSpeech?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+                override fun onStart(utteranceId: String?) {}
+                override fun onDone(utteranceId: String?) { if (voiceSessionActive) scheduleListening(500) }
+                @Deprecated("Deprecated in Java")
+                override fun onError(utteranceId: String?) { if (voiceSessionActive) scheduleListening(900) }
+                override fun onError(utteranceId: String?, errorCode: Int) { if (voiceSessionActive) scheduleListening(900) }
+            })
         }
     }
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
@@ -496,7 +582,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         else if (requestCode == 40) statusText.text = "ভয়েস ব্যবহারের জন্য Microphone Permission প্রয়োজন।"
     }
     override fun onDestroy() {
-        speechRecognizer?.destroy(); textToSpeech?.stop(); textToSpeech?.shutdown(); worker.shutdownNow()
+        voiceSessionActive = false; mainHandler.removeCallbacksAndMessages(null); speechRecognizer?.destroy(); textToSpeech?.stop(); textToSpeech?.shutdown(); worker.shutdownNow()
         super.onDestroy()
     }
     companion object {
