@@ -34,7 +34,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private lateinit var heardText: TextView
     private lateinit var micButton: Button
     private var ttsReady = false
-    private val worker = Executors.newSingleThreadExecutor()
+    private val worker = Executors.newFixedThreadPool(3)
     private val secureKeys = SecureKeyStore()
     private val aiClient = AiProviderClient()
     private val history = mutableListOf<Pair<String, String>>()
@@ -428,22 +428,26 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     }
 
     private fun askActiveProvider(prompt: String, onAnswer: ((String) -> Unit)? = null) {
-        val provider = activeProvider; val key = keyFor(provider)
+        val provider = activeProvider
+        val key = keyFor(provider)
+        val backupProvider = if (provider == AiProvider.GEMINI) AiProvider.GROQ else AiProvider.GEMINI
+        val backupKey = keyFor(backupProvider)
         if (key.isBlank()) {
             val message = "AI ব্যবহার করতে Settings থেকে Gemini অথবা Groq API Key যোগ করুন।"
             if (onAnswer != null) onAnswer(message) else speak(message)
             return
         }
-        if (::statusText.isInitialized) statusText.text = "${provider.name} ভাবছে…"
+        if (::statusText.isInitialized) statusText.text = "${provider.name} দ্রুত উত্তর তৈরি করছে…"
         worker.execute {
             try {
-                val answer = aiClient.generate(provider, key, prompt)
+                val (answer, usedProvider) = aiClient.generateWithFallback(provider, key, backupProvider, backupKey, prompt)
                 runOnUiThread {
-                    if (onAnswer != null) onAnswer(answer) else { history.add(prompt to answer); persistHistory(); speak(answer) }
+                    if (onAnswer != null) onAnswer(if (usedProvider != provider) "(${usedProvider.name} বিকল্প সংযোগ)\n\n$answer" else answer)
+                    else { history.add(prompt to answer); persistHistory(); speak(answer) }
                 }
             } catch (e: Exception) {
                 runOnUiThread {
-                    val message = "AI সংযোগে সমস্যা হয়েছে: ${e.message ?: "আবার চেষ্টা করুন"}"
+                    val message = "AI সংযোগে সমস্যা: ${e.message ?: "নেটওয়ার্ক পরীক্ষা করে আবার চেষ্টা করুন"}"
                     if (onAnswer != null) onAnswer(message) else speak(message)
                 }
             }
