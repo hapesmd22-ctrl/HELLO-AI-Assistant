@@ -65,6 +65,10 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         textToSpeech = TextToSpeech(this, this)
         restoreHistory()
         buildShell()
+        if (!prefs.getBoolean("permission_center_seen", false)) {
+            prefs.edit().putBoolean("permission_center_seen", true).apply()
+            mainHandler.post { startActivity(Intent(this, PermissionCenterActivity::class.java)) }
+        }
         if (SpeechRecognizer.isRecognitionAvailable(this)) {
             speechRecognizer = SpeechRecognizer.createSpeechRecognizer(this)
             speechRecognizer?.setRecognitionListener(recognitionListener)
