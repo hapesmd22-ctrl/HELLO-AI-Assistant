@@ -166,10 +166,10 @@ class HelloStudioActivity : Activity() {
                 val assetCount = entries.count { it.endsWith(".png") || it.endsWith(".jpg") || it.endsWith(".webp") || it.endsWith(".mp4") }
                 val preview = entries.take(12).joinToString("\n") { "• $it" }
                 runOnUiThread {
-                    status.text = "ZIP পরীক্ষা সম্পন্ন: $fileName\nফাইল: $count | Source/config: $sourceCount | Media: $assetCount | Unpacked: \${totalBytes / 1024} KB\n\nপ্রথম ফাইলগুলো:\n$preview\n\nনোট: এটি নিরাপদে তালিকা তৈরি করেছে; এখনো কোড execute বা APK build করেনি।"
+                    status.text = "ZIP পরীক্ষা সম্পন্ন: $fileName\nফাইল: $count | Source/config: $sourceCount | Media: $assetCount | Unpacked: ${totalBytes / 1024} KB\n\nপ্রথম ফাইলগুলো:\n$preview\n\nনোট: এটি নিরাপদে তালিকা তৈরি করেছে; এখনো কোড execute বা APK build করেনি।"
                 }
             } catch (e: Exception) {
-                runOnUiThread { status.text = "Project ZIP পড়া যায়নি: \${e.message ?: "অজানা সমস্যা"}" }
+                runOnUiThread { status.text = "Project ZIP পড়া যায়নি: ${e.message ?: "অজানা সমস্যা"}" }
             }
         }
     }
