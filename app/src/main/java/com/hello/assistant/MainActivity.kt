@@ -179,12 +179,12 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         val c = scrollPage(); c.gravity = Gravity.CENTER
         val avatar = ImageView(this).apply { setImageResource(R.drawable.hello_icon); scaleType = ImageView.ScaleType.CENTER_CROP }
         c.addView(avatar, LinearLayout.LayoutParams(dp(250), dp(250)).apply { gravity = Gravity.CENTER })
-        c.addView(label("HELLO LIVE VOICE", 12f, violet, true).apply { gravity = Gravity.CENTER; setPadding(0, dp(12), 0, 0) })
-        statusText = label(if (voiceSessionActive) "লাইভ কথোপকথন চালু" else "কথা বলার জন্য প্রস্তুত", 23f, Color.WHITE, true).apply { gravity = Gravity.CENTER; setPadding(0, dp(8), 0, dp(8)) }
+        c.addView(label("HELLO HANDS-FREE VOICE", 12f, violet, true).apply { gravity = Gravity.CENTER; setPadding(0, dp(12), 0, 0) })
+        statusText = label(if (voiceSessionActive) "হ্যান্ডস-ফ্রি সেশন চালু" else "কথা বলার জন্য প্রস্তুত", 23f, Color.WHITE, true).apply { gravity = Gravity.CENTER; setPadding(0, dp(8), 0, dp(8)) }
         c.addView(statusText)
-        heardText = label("একবার চালু করুন—প্রতিটি উত্তরের পর Hello নিজে থেকেই আবার শুনবে।", 13f, muted, false).apply { gravity = Gravity.CENTER }
+        heardText = label("এটি পালাক্রমে কাজ করে: আপনি বলবেন, Hello উত্তর দেবে, তারপর আবার শুনবে। এটি এখনো পূর্ণ রিয়েল-টাইম Live API নয়।", 13f, muted, false).apply { gravity = Gravity.CENTER }
         c.addView(heardText)
-        micButton = button(if (voiceSessionActive) "●  কথোপকথন চলছে" else "☎  লাইভ কথোপকথন শুরু", false) { beginListening() }
+        micButton = button(if (voiceSessionActive) "●  সেশন চলছে" else "☎  হ্যান্ডস-ফ্রি সেশন শুরু", false) { beginListening() }
         c.addView(micButton, LinearLayout.LayoutParams(-1, dp(58)).apply { topMargin = dp(24) })
         c.addView(button("■  কল শেষ করুন", true) { stopVoiceSession() },
             LinearLayout.LayoutParams(-1, dp(50)).apply { topMargin = dp(10) })
@@ -436,8 +436,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         textToSpeech?.stop()
         window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         if (::statusText.isInitialized) statusText.text = "কথোপকথন শেষ হয়েছে"
-        if (::heardText.isInitialized) heardText.text = "আবার কথা বলতে লাইভ কথোপকথন শুরু করুন।"
-        if (::micButton.isInitialized) micButton.text = "☎  লাইভ কথোপকথন শুরু"
+        if (::heardText.isInitialized) heardText.text = "আবার কথা বলতে হ্যান্ডস-ফ্রি সেশন শুরু করুন।"
+        if (::micButton.isInitialized) micButton.text = "☎  হ্যান্ডস-ফ্রি সেশন শুরু"
     }
 
     private fun openVoiceSettings() {
@@ -515,7 +515,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 scheduleListening(if (error == SpeechRecognizer.ERROR_NO_MATCH || error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT) 350 else 1100)
             } else {
                 if (::statusText.isInitialized) statusText.text = "কথাটি বুঝতে পারিনি। আবার চেষ্টা করুন।"
-                if (::micButton.isInitialized) micButton.text = "☎  লাইভ কথোপকথন শুরু"
+                if (::micButton.isInitialized) micButton.text = "☎  হ্যান্ডস-ফ্রি সেশন শুরু"
             }
         }
         override fun onResults(results: Bundle?) {
