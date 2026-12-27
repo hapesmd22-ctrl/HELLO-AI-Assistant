@@ -166,6 +166,11 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         }, LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = dp(8) })
         grid.addView(row2)
         c.addView(grid)
+        c.addView(cardColumn().apply {
+            addView(label("HELLO CREATOR STUDIO", 13f, violet, true))
+            addView(label("3D Live Office · Design · Development · Creator · Research · QA", 12f, Color.WHITE, false))
+            addView(button("Studio খুলুন", false) { startActivity(Intent(this@MainActivity, HelloStudioActivity::class.java)) })
+        })
         c.addView(label("আপনার AI, আপনার নিয়ন্ত্রণ", 12f, muted, false).apply { gravity = Gravity.CENTER; setPadding(0, dp(14), 0, 0) })
     }
 
