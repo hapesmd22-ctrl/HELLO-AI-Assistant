@@ -255,10 +255,16 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             addView(label(activeProvider.name, 13f, cyan, false))
             addView(button("Provider ও API Key পরিচালনা", false) { showProviderSettings() })
         })
+        c.addView(cardColumn().apply {
+            addView(label("HELLO VOICE STUDIO", 13f, violet, true))
+            addView(label("হ্যান্ডস-ফ্রি কথোপকথন এবং ফোনে থাকা সেরা বাংলা TTS ভয়েস ব্যবহার", 13f, Color.WHITE, false))
+            addView(button("ভয়েস পরীক্ষা ও কণ্ঠ সেটিংস", false) { openVoiceSettings() })
+        })
         c.addView(button("ভয়েস ও ভাষা", true) {
             AlertDialog.Builder(this).setTitle("ভয়েস ও ভাষা")
-                .setMessage("Speech Recognition: বাংলা (bn-BD)\nText-to-Speech: বাংলা উপলভ্যতা ডিভাইসের engine-এর ওপর নির্ভরশীল।")
-                .setPositiveButton("ঠিক আছে", null).show()
+                .setMessage("Speech Recognition: বাংলা (bn-BD)\nText-to-Speech: ফোনে থাকা সর্বোচ্চ মানের বাংলা ভয়েস স্বয়ংক্রিয়ভাবে বেছে নেওয়া হবে। আরও স্বাভাবিক কণ্ঠ পেতে ফোনের Text-to-Speech সেটিংসে বাংলা voice data ইনস্টল করুন।")
+                .setPositiveButton("ভয়েস সেটিংস", { _, _ -> openVoiceSettings() })
+                .setNegativeButton("বন্ধ করুন", null).show()
         })
         c.addView(button("নিরাপত্তা ও অনুমতি", true) {
             AlertDialog.Builder(this).setTitle("নিরাপত্তা")
@@ -433,7 +439,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         AlertDialog.Builder(this).setTitle("Hello • Voice Studio")
             .setItems(options) { _, which ->
                 if (which == 0) speak("আসসালামু আলাইকুম। আমি Hello, আপনার সঙ্গে স্বাভাবিকভাবে কথা বলার চেষ্টা করছি।")
-                else runCatching { startActivity(Intent("com.android.settings.TTS_SETTINGS")) }
+                else runCatching { startActivity(Intent(android.provider.Settings.ACTION_TTS_SETTINGS)) }
                     .onFailure { Toast.makeText(this, "ফোনের Settings থেকে Text-to-Speech খুলুন", Toast.LENGTH_LONG).show() }
             }.show()
     }
