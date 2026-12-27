@@ -20,6 +20,8 @@ import android.widget.Toast
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.nio.FloatBuffer
+import java.util.zip.ZipInputStream
+import java.util.concurrent.Executors
 import javax.microedition.khronos.egl.EGLConfig
 import javax.microedition.khronos.opengles.GL10
 
@@ -27,6 +29,7 @@ class HelloStudioActivity : Activity() {
     private lateinit var office: GLSurfaceView
     private lateinit var status: TextView
     private val officeRenderer = HelloOfficeRenderer()
+    private val inspector = Executors.newSingleThreadExecutor()
     private val departments = listOf(
         "Hello Coordinator" to "কাজের পরিকল্পনা ও সমন্বয়",
         "Design Department" to "UI, গ্রাফিক্স ও অভিজ্ঞতা",
@@ -122,16 +125,58 @@ class HelloStudioActivity : Activity() {
         super.onActivityResult(requestCode, resultCode, data)
         if (requestCode == 701 && resultCode == RESULT_OK) {
             val uri = data?.data ?: return
-            contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            runCatching { contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
             var name = "নির্বাচিত ফাইল"
             contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use {
                 if (it.moveToFirst()) name = it.getString(0) ?: name
             }
-            status.text = "Project ফাইল নির্বাচন করা হয়েছে: $name\nএটি এখনো import/build করা হয়নি; এই সংস্করণে নিরাপদ file selection যুক্ত হয়েছে।"
+            status.text = "Project ফাইল পরীক্ষা করা হচ্ছে: $name"
+            inspectProjectArchive(uri, name)
         }
     }
+
+    private fun inspectProjectArchive(uri: Uri, fileName: String) {
+        inspector.execute {
+            try {
+                val entries = mutableListOf<String>()
+                var totalBytes = 0L
+                var count = 0
+                contentResolver.openInputStream(uri).use { raw ->
+                    requireNotNull(raw) { "ফাইলটি পড়া যাচ্ছে না" }
+                    ZipInputStream(raw).use { zip ->
+                        val buffer = ByteArray(8192)
+                        while (true) {
+                            val entry = zip.nextEntry ?: break
+                            count++
+                            if (count > 3000) error("ZIP-এ ৩০০০টির বেশি ফাইল আছে; নিরাপত্তার জন্য থামানো হয়েছে")
+                            if (!entry.isDirectory) {
+                                entries.add(entry.name)
+                                while (true) {
+                                    val n = zip.read(buffer)
+                                    if (n < 0) break
+                                    totalBytes += n
+                                    if (totalBytes > 120L * 1024L * 1024L) error("ZIP-এর extracted content ১২০ MB ছাড়িয়েছে")
+                                }
+                            }
+                            zip.closeEntry()
+                        }
+                    }
+                }
+                val sourceCount = entries.count { it.endsWith(".kt") || it.endsWith(".java") || it.endsWith(".xml") || it.endsWith(".gradle") || it.endsWith(".kts") }
+                val assetCount = entries.count { it.endsWith(".png") || it.endsWith(".jpg") || it.endsWith(".webp") || it.endsWith(".mp4") }
+                val preview = entries.take(12).joinToString("\n") { "• $it" }
+                runOnUiThread {
+                    status.text = "ZIP পরীক্ষা সম্পন্ন: $fileName\nফাইল: $count | Source/config: $sourceCount | Media: $assetCount | Unpacked: \${totalBytes / 1024} KB\n\nপ্রথম ফাইলগুলো:\n$preview\n\nনোট: এটি নিরাপদে তালিকা তৈরি করেছে; এখনো কোড execute বা APK build করেনি।"
+                }
+            } catch (e: Exception) {
+                runOnUiThread { status.text = "Project ZIP পড়া যায়নি: \${e.message ?: "অজানা সমস্যা"}" }
+            }
+        }
+    }
+
     override fun onResume() { super.onResume(); if (::office.isInitialized) office.onResume() }
     override fun onPause() { if (::office.isInitialized) office.onPause(); super.onPause() }
+    override fun onDestroy() { inspector.shutdownNow(); super.onDestroy() }
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
 }
 
