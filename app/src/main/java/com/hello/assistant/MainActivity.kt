@@ -41,6 +41,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private val mainHandler = Handler(Looper.getMainLooper())
     @Volatile private var voiceSessionActive = false
     @Volatile private var listeningNow = false
+    @Volatile private var geminiLiveClient: GeminiLiveVoiceClient? = null
     private val worker = Executors.newFixedThreadPool(3)
     private val secureKeys = SecureKeyStore()
     private val aiClient = AiProviderClient()
@@ -387,12 +388,55 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 40); return
         }
+        if (activeProvider == AiProvider.GEMINI) {
+            val apiKey = keyFor(AiProvider.GEMINI)
+            if (apiKey.isBlank()) {
+                AlertDialog.Builder(this).setTitle("Gemini API Key প্রয়োজন")
+                    .setMessage("Gemini Live চালু করতে Settings থেকে আপনার Gemini API Key যোগ করুন।")
+                    .setPositiveButton("Settings") { _, _ -> showProviderSettings() }
+                    .setNegativeButton("বন্ধ", null).show()
+                return
+            }
+            startGeminiLiveSession(apiKey)
+            return
+        }
         if (speechRecognizer == null) {
             Toast.makeText(this, "এই ডিভাইসে Speech Recognition নেই", Toast.LENGTH_LONG).show(); return
         }
         voiceSessionActive = true
         window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         startListeningTurn()
+    }
+
+    private fun startGeminiLiveSession(apiKey: String) {
+        if (geminiLiveClient != null) return
+        voiceSessionActive = true
+        window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        if (::statusText.isInitialized) statusText.text = "Gemini Live সংযোগ তৈরি হচ্ছে…"
+        if (::heardText.isInitialized) heardText.text = "মাইক্রোফোন চালু আছে। বন্ধ করতে End Session চাপুন।"
+        if (::micButton.isInitialized) micButton.text = "●  Gemini Live চলছে"
+        val live = GeminiLiveVoiceClient(this, object : GeminiLiveVoiceClient.Listener {
+            override fun onStatus(message: String) {
+                runOnUiThread { if (voiceSessionActive && ::statusText.isInitialized) statusText.text = message }
+            }
+            override fun onTranscript(text: String, fromUser: Boolean) {
+                runOnUiThread {
+                    if (::heardText.isInitialized) heardText.text = (if (fromUser) "আপনি: " else "Hello: ") + text
+                }
+            }
+            override fun onError(message: String) {
+                runOnUiThread {
+                    voiceSessionActive = false
+                    geminiLiveClient = null
+                    window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                    if (::statusText.isInitialized) statusText.text = "Gemini Live সংযোগ হয়নি"
+                    if (::heardText.isInitialized) heardText.text = message
+                    if (::micButton.isInitialized) micButton.text = "☎  হ্যান্ডস-ফ্রি সেশন শুরু"
+                }
+            }
+        })
+        geminiLiveClient = live
+        live.start(apiKey)
     }
 
     private fun startListeningTurn() {
@@ -433,6 +477,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         listeningNow = false
         mainHandler.removeCallbacksAndMessages(null)
         runCatching { speechRecognizer?.cancel() }
+        geminiLiveClient?.close()
+        geminiLiveClient = null
         textToSpeech?.stop()
         window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         if (::statusText.isInitialized) statusText.text = "কথোপকথন শেষ হয়েছে"
@@ -641,7 +687,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         else if (requestCode == 40) statusText.text = "ভয়েস ব্যবহারের জন্য Microphone Permission প্রয়োজন।"
     }
     override fun onDestroy() {
-        voiceSessionActive = false; mainHandler.removeCallbacksAndMessages(null); speechRecognizer?.destroy(); textToSpeech?.stop(); textToSpeech?.shutdown(); worker.shutdownNow()
+        voiceSessionActive = false; mainHandler.removeCallbacksAndMessages(null); geminiLiveClient?.close(); geminiLiveClient = null; speechRecognizer?.destroy(); textToSpeech?.stop(); textToSpeech?.shutdown(); worker.shutdownNow()
         super.onDestroy()
     }
     companion object {
