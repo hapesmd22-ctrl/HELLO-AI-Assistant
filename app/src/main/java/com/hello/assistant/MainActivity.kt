@@ -588,6 +588,19 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private fun handleCommand(raw: String) {
         val command = raw.lowercase(Locale.forLanguageTag("bn-BD"))
         when {
+            command.contains("বন্ধুত্বপূর্ণ মুড") || command.contains("friendly mode") -> setMoodFromVoice("বন্ধুত্বপূর্ণ")
+            command.contains("হাসিখুশি মুড") || command.contains("funny mode") -> setMoodFromVoice("হাসিখুশি")
+            command.contains("যত্নশীল মুড") || command.contains("caring mode") -> setMoodFromVoice("যত্নশীল")
+            command.contains("শিক্ষক মুড") || command.contains("teacher mode") -> setMoodFromVoice("শিক্ষকসুলভ")
+            command.contains("পেশাদার মুড") || command.contains("professional mode") -> setMoodFromVoice("পেশাদার")
+            command.contains("গম্ভীর মুড") || command.contains("serious mode") -> setMoodFromVoice("গম্ভীর")
+            command.contains("companion mode") || command.contains("সঙ্গী মুড") -> setMoodFromVoice("Companion")
+            command.contains("স্বাভাবিক মুড") || command.contains("normal mode") -> setMoodFromVoice("স্বাভাবিক")
+            command.contains("স্ক্রিনে কি আছে") || command.contains("স্ক্রিনে কী আছে") || command.contains("read screen") -> {
+                val screenText = getSharedPreferences("hello_accessibility", MODE_PRIVATE).getString("last_visible_text", "").orEmpty()
+                if (screenText.isBlank()) speak("স্ক্রিনের লেখা পড়তে আগে Permission Center থেকে Accessibility চালু করুন এবং স্ক্রিনে ফিরে আসুন।")
+                else askActiveProvider("বর্তমান স্ক্রিনে দৃশ্যমান লেখাগুলো হলো:\n" + screenText + "\nএগুলো সংক্ষেপে বুঝিয়ে দাও।")
+            }
             command.contains("গ্রক") || command.contains("groq") -> {
                 if (keyFor(AiProvider.GROQ).isBlank()) speak("Groq API Key সেটিংসে যোগ করা নেই।")
                 else { activeProvider = AiProvider.GROQ; speak("ডিফল্ট AI Provider এখন Groq।") }
@@ -621,6 +634,11 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 speak("Hello-এর কথোপকথনের ধরন এখন " + moods[which])
                 dialog.dismiss()
             }.setNegativeButton("বন্ধ", null).show()
+    }
+
+    private fun setMoodFromVoice(mood: String) {
+        prefs.edit().putString("hello_mood", mood).apply()
+        speak("Hello-এর Mood এখন " + mood)
     }
 
     private fun askActiveProvider(prompt: String, onAnswer: ((String) -> Unit)? = null) {
