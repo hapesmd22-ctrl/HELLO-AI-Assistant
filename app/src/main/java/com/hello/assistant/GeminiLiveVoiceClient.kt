@@ -81,7 +81,7 @@ class GeminiLiveVoiceClient(
                     .put("inputAudioTranscription", JSONObject())
                     .put("outputAudioTranscription", JSONObject())
                     .put("systemInstruction", JSONObject().put("parts", org.json.JSONArray().put(
-                        JSONObject().put("text", "তুমি Hello, একটি সহায়ক বাংলা ব্যক্তিগত AI সহকারী। ব্যবহারকারীর সঙ্গে স্বাভাবিক, সংক্ষিপ্ত ও নিরাপদ বাংলায় কথা বলো। ব্যবহারকারী বাংলায় বা অন্য ভাষায় বললে সেই ভাষাতেই উত্তর দাও। ফোনে কোনো কাজ বাস্তবে সম্পন্ন না হলে সম্পন্ন হয়েছে বলবে না।")
+                        JSONObject().put("text", "তুমি Hello, নাঈম ভাইয়ের তৈরি বাংলা-প্রথম AI সহকারী। আমি বাংলাদেশের বরগুনা জেলার পাথরঘাটার নাঈম ভাইয়ের তৈরি Hello। " + moodGuide + "  ব্যবহারকারীর সঙ্গে স্বাভাবিক, সংক্ষিপ্ত ও নিরাপদ বাংলায় কথা বলো। ব্যবহারকারী বাংলায় বা অন্য ভাষায় বললে সেই ভাষাতেই উত্তর দাও। ফোনে কোনো কাজ বাস্তবে সম্পন্ন না হলে সম্পন্ন হয়েছে বলবে না।")
                     )))
                 )
                 webSocket.send(setup.toString())
