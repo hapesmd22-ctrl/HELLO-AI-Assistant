@@ -439,7 +439,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         AlertDialog.Builder(this).setTitle("Hello • Voice Studio")
             .setItems(options) { _, which ->
                 if (which == 0) speak("আসসালামু আলাইকুম। আমি Hello, আপনার সঙ্গে স্বাভাবিকভাবে কথা বলার চেষ্টা করছি।")
-                else runCatching { startActivity(Intent(android.provider.Settings.ACTION_TTS_SETTINGS)) }
+                else runCatching { startActivity(Intent("android.settings.TTS_SETTINGS")) }
                     .onFailure { Toast.makeText(this, "ফোনের Settings থেকে Text-to-Speech খুলুন", Toast.LENGTH_LONG).show() }
             }.show()
     }
