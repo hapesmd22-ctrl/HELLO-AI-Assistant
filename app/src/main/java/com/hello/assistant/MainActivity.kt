@@ -596,6 +596,14 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             command.contains("গম্ভীর মুড") || command.contains("serious mode") -> setMoodFromVoice("গম্ভীর")
             command.contains("companion mode") || command.contains("সঙ্গী মুড") -> setMoodFromVoice("Companion")
             command.contains("স্বাভাবিক মুড") || command.contains("normal mode") -> setMoodFromVoice("স্বাভাবিক")
+            command.contains("ইউটিউব") || command.contains("youtube") -> openPlatform("YouTube", "com.google.android.youtube", "https://www.youtube.com")
+            command.contains("ফেসবুক") || command.contains("facebook") -> openPlatform("Facebook", "com.facebook.katana", "https://www.facebook.com")
+            command.contains("টিকটক") || command.contains("tiktok") -> openPlatform("TikTok", "com.zhiliaoapp.musically", "https://www.tiktok.com")
+            command.contains("ভিডিও শেয়ার") || command.contains("ভিডিও আপলোড") || command.contains("share video") -> {
+                val pick = Intent(Intent.ACTION_OPEN_DOCUMENT).apply { type = "video/*"; addCategory(Intent.CATEGORY_OPENABLE) }
+                startActivityForResult(pick, 97)
+                speak("শেয়ার করার ভিডিওটি নির্বাচন করুন। এরপর Android-এর শেয়ার মেনু থেকে প্ল্যাটফর্ম বেছে নিতে পারবেন।")
+            }
             command.contains("হোমে যাও") || command.contains("home screen") -> {
                 if (HelloAccessibilityService.active?.goHome() == true) speak("হোম স্ক্রিনে যাচ্ছি।")
                 else speak("এই কাজের জন্য Permission Center থেকে Accessibility চালু করুন।")
@@ -651,6 +659,18 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 speak("Hello-এর কথোপকথনের ধরন এখন " + moods[which])
                 dialog.dismiss()
             }.setNegativeButton("বন্ধ", null).show()
+    }
+
+    private fun openPlatform(title: String, packageName: String, webUrl: String) {
+        val launch = packageManager.getLaunchIntentForPackage(packageName)
+        if (launch != null) {
+            startActivity(launch)
+            speak(title + " খুলছি।")
+        } else {
+            runCatching { startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(webUrl))) }
+                .onSuccess { speak(title + " ওয়েবসাইট খুলছি।") }
+                .onFailure { speak(title + " খোলা যায়নি।") }
+        }
     }
 
     private fun setMoodFromVoice(mood: String) {
@@ -748,6 +768,19 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             })
         }
     }
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == 97 && resultCode == RESULT_OK) {
+            val uri = data?.data ?: return
+            val share = Intent(Intent.ACTION_SEND).apply {
+                type = "video/*"
+                putExtra(Intent.EXTRA_STREAM, uri)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            startActivity(Intent.createChooser(share, "ভিডিও কোন অ্যাপে শেয়ার করবেন?"))
+        }
+    }
+
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         if (requestCode == 40 && grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED) beginListening()
