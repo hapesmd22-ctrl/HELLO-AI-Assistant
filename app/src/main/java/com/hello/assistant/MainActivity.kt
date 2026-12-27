@@ -596,6 +596,23 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             command.contains("গম্ভীর মুড") || command.contains("serious mode") -> setMoodFromVoice("গম্ভীর")
             command.contains("companion mode") || command.contains("সঙ্গী মুড") -> setMoodFromVoice("Companion")
             command.contains("স্বাভাবিক মুড") || command.contains("normal mode") -> setMoodFromVoice("স্বাভাবিক")
+            command.contains("হোমে যাও") || command.contains("home screen") -> {
+                if (HelloAccessibilityService.active?.goHome() == true) speak("হোম স্ক্রিনে যাচ্ছি।")
+                else speak("এই কাজের জন্য Permission Center থেকে Accessibility চালু করুন।")
+            }
+            command.contains("পেছনে যাও") || command == "ব্যাক" || command.contains("go back") -> {
+                if (HelloAccessibilityService.active?.goBack() == true) speak("পেছনে যাচ্ছি।")
+                else speak("এই কাজের জন্য Accessibility চালু করুন।")
+            }
+            command.contains("সাম্প্রতিক অ্যাপ") || command.contains("recent apps") -> {
+                if (HelloAccessibilityService.active?.showRecents() == true) speak("সাম্প্রতিক অ্যাপ দেখাচ্ছি।")
+                else speak("এই কাজের জন্য Accessibility চালু করুন।")
+            }
+            command.startsWith("ক্লিক ") || command.startsWith("চাপো ") -> {
+                val target = raw.substringAfter(" ").trim()
+                val clicked = HelloAccessibilityService.active?.clickVisibleText(target) == true
+                speak(if (clicked) target + " চাপা হয়েছে।" else "স্ক্রিনে " + target + " নামে দৃশ্যমান বোতাম পাইনি।")
+            }
             command.contains("স্ক্রিনে কি আছে") || command.contains("স্ক্রিনে কী আছে") || command.contains("read screen") -> {
                 val screenText = getSharedPreferences("hello_accessibility", MODE_PRIVATE).getString("last_visible_text", "").orEmpty()
                 if (screenText.isBlank()) speak("স্ক্রিনের লেখা পড়তে আগে Permission Center থেকে Accessibility চালু করুন এবং স্ক্রিনে ফিরে আসুন।")
