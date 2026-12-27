@@ -659,6 +659,18 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     }
 
     private fun askActiveProvider(prompt: String, onAnswer: ((String) -> Unit)? = null) {
+        val mood = prefs.getString("hello_mood", "স্বাভাবিক") ?: "স্বাভাবিক"
+        val moodInstruction = when (mood) {
+            "বন্ধুত্বপূর্ণ" -> "কথা বলার ধরন বন্ধুত্বপূর্ণ, সহজ ও সম্মানজনক রাখো।"
+            "হাসিখুশি" -> "উপযুক্ত জায়গায় হালকা হাস্যরস ও প্রাণবন্ত ভঙ্গি ব্যবহার করো।"
+            "যত্নশীল" -> "সহানুভূতিশীল, শান্ত ও যত্নশীল ভাষায় উত্তর দাও; বাস্তব সম্পর্কের বিকল্প দাবি করো না।"
+            "শিক্ষকসুলভ" -> "ধাপে ধাপে সহজ উদাহরণ দিয়ে শিক্ষকসুলভভাবে বোঝাও।"
+            "পেশাদার" -> "সংক্ষিপ্ত, নির্ভুল ও পেশাদার ভাষা ব্যবহার করো।"
+            "গম্ভীর" -> "গম্ভীর, সরাসরি ও তথ্যনির্ভর ভাষায় উত্তর দাও।"
+            "Companion" -> "উষ্ণ ও সহায়ক Companion ভঙ্গিতে কথা বলো; বাস্তব প্রেমের সম্পর্কের দাবি করো না।"
+            else -> "স্বাভাবিক ও প্রাসঙ্গিক ভাষায় উত্তর দাও।"
+        }
+        val effectivePrompt = "Hello mood: " + mood + ". " + moodInstruction + "\n\n" + prompt
         val provider = activeProvider
         val key = keyFor(provider)
         val backupProvider = if (provider == AiProvider.GEMINI) AiProvider.GROQ else AiProvider.GEMINI
