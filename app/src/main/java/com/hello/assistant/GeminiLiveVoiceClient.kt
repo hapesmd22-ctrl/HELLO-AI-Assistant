@@ -55,7 +55,7 @@ class GeminiLiveVoiceClient(
         if (!running.compareAndSet(false, true)) return
         listener.onStatus("Gemini Live সংযোগ তৈরি হচ্ছে…")
         val url = HttpUrl.Builder()
-            .scheme("wss")
+            .scheme("https")
             .host("generativelanguage.googleapis.com")
             .addPathSegments("ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent")
             .addQueryParameter("key", apiKey)
@@ -196,7 +196,8 @@ class GeminiLiveVoiceClient(
             player = track
             track.play()
         }
-        runCatching { track.write(pcm, 0, pcm.size, AudioTrack.WRITE_BLOCKING) }
+        val activeTrack = track ?: return
+        runCatching { activeTrack.write(pcm, 0, pcm.size, AudioTrack.WRITE_BLOCKING) }
     }
 
     private fun stopAudio() {
